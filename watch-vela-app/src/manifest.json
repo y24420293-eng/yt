@@ -4,7 +4,7 @@
   "versionName": "0.1.0",
   "versionCode": 1,
   "minAPILevel": 1,
-  "minPlatformVersion": 1000,
+  "minPlatformVersion": 1,
   "deviceTypeList": [
     "watch"
   ],
@@ -16,13 +16,7 @@
       "name": "system.storage"
     },
     {
-      "name": "system.audio"
-    },
-    {
       "name": "system.file"
-    },
-    {
-      "name": "system.interconnect"
     }
   ],
   "config": {
