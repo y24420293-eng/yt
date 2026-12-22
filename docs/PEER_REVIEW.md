@@ -84,3 +84,46 @@ Confirmed: the shared schema (`v`, `type`, `id`, `index`, `total`, `payload`, 30
 
 ### Test status
 Node tests cover round trips at several sizes, a real 1.5 s audio clip, the buffer cap, the ring buffer, version and alphabet rejection, oversized payloads, timeout eviction and the idle sweep. All pass. `aiot build` produces an RPK. Nothing has run on a Redmi Watch 4, and the Vela calls are unverified.
+
+
+---
+
+## HyperOS 1.0 / Redmi Watch 4 firmware 2.2.86 — startup crash handoff (2026-12-22)
+
+### Reproduction reported by device owner
+- Build #3 used static imports for `@system.interconnect` and `@system.audio`, while those features were declared in the manifest. Device displayed a white splash then exited.
+- Build #7 lowered `minAPILevel` and `minPlatformVersion` to 1, removed the optional native features from the manifest, but still called top-level `require('@system.interconnect')` and `require('@system.audio')` inside `try/catch`. Device exited even sooner.
+- This is device-reported behavior; no crash log, native tombstone, or Vela runtime trace has been supplied.
+
+### Audit findings
+1. `app.js` imported `lib/bridge.js` and `lib/media.js` at app startup. Those modules executed optional native module resolution at module scope. `player.js` also attempted to resolve `@system.audio`. Therefore the diagnostic entry page was not actually isolated from optional native APIs.
+2. Build #7's `try/catch` is not a safe boundary for a native runtime abort. If the Vela runtime terminates the JS context/process while resolving an undeclared native feature, JavaScript exception handling cannot recover. This is the leading hypothesis for the fast exit, not a proven root cause without a device crash trace.
+3. A scan of all 12 tracked `.js` and `.ux` files under `watch-vela-app/src/` found no optional chaining (`?.`), nullish coalescing (`??`), async/await, or BigInt syntax. No specific ES2020 parse-time incompatibility was found in that scan.
+4. The original diagnostic UX used a data-binding `for` attribute and event handler. It was replaced with the requested minimal `<div class="root"><text>BOOT OK</text></div>` screen to remove unrelated template features from the first boot.
+5. `/common/logo.png` exists in the branch. Its PNG header reports 192×192 pixels.
+6. `minAPILevel: 1` and `minPlatformVersion: 1` are retained from the reported Build #7. This audit did not find an authoritative Redmi Watch 4 / firmware 2.2.86 compatibility table to validate those values; do not treat them as independently confirmed minimums.
+
+### Phase 0 changes pushed to `claude-watch`
+- `manifest.json` now declares only `system.router` and `system.storage`; package remains `com.yt.watch`, design width 390, entry `pages/diagnostic`.
+- `app.js` has no imports, optional module loads, or startup timers.
+- `diagnostic.ux` is a plain black root with centered `BOOT OK`; `diagnostic.js` has no imports or lifecycle API calls.
+- `bridge.js` is a safe stub and does not resolve `@system.interconnect`.
+- `media.js` does not resolve `@system.file` or `@system.audio`; `player.js` no longer calls `require()`.
+- `interconnect-bridge/bridge.js` has its native module loader disabled for this Phase 0 branch state.
+- `scripts/sync-bridge.sh` copies the native bridge source as `bridge-native.js`, never overwriting the safe `src/lib/bridge.js` entry dependency. The copied native bridge is also disabled at module resolution for this Phase 0 build.
+- A second scan of the final `src/` tree is required after the CI sync step to ensure no native `require()` call has been reintroduced.
+
+### Android companion identity pushed to `chatgpt-companion`
+- Kotlin package declarations, Gradle `namespace` and `applicationId` are aligned to `com.yt.watch`.
+- Manifest component names are fully qualified as `com.yt.watch.MainActivity` and `com.yt.watch.PlaybackBridgeService`.
+- The phone's packetizer already targets `com.yt.watch`.
+- The repository contains no `xms-wearable-lib_1.4_release.aar`, no concrete Notify adapter, and no matching private JKS/PEM files. The existing `NotifyAarTransport` remains an interface boundary. No real Notify transmission or automatic watch-side Mode B receiver is claimed. MediaSession/notification remains the Android-side fallback surface, but actual watch delivery still requires the supplied Notify AAR and its verified API.
+- The repository `.gitignore` excludes `*.pem` and `*.jks`; private signing keys must remain outside Git.
+
+### Validation status
+- Source audit: complete for the tracked watch `.js` / `.ux` files; no ES2020+ syntax from the requested list found.
+- Logo: present, 192×192.
+- Firmware minimum values: unverified.
+- Android package alignment: source changes pushed; CI build still needs to be checked on the new head.
+- Phase 0 RPK: must be built after the sync-script change and installed on the Redmi Watch 4. A successful GitHub build only verifies packaging, not device boot.
+- Root cause: optional native module resolution at module scope is the strongest code-level suspect; definitive attribution requires a runtime crash log or a successful Phase 0 boot comparison.
