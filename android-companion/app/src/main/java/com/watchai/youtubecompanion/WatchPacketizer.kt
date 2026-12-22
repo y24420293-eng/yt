@@ -1,4 +1,4 @@
-package com.watchai.youtubecompanion
+package com.yt.watch
 
 import org.json.JSONObject
 import java.util.UUID
