@@ -1,4 +1,4 @@
-package com.watchai.youtubecompanion
+package com.yt.watch
 
 import android.Manifest
 import android.content.pm.PackageManager
