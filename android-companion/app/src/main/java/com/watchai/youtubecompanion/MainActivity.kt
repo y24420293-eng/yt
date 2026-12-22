@@ -58,8 +58,8 @@ class MainActivity : AppCompatActivity() {
                         setOnClickListener { requestPlayback(video) }
                     })
                 }
-                status.text = "\${videos.size} results"
-            }.onFailure { status.text = "Search failed: \${it.message ?: "unknown"}" }
+                status.text = "${videos.size} results"
+            }.onFailure { status.text = "Search failed: ${it.message ?: "unknown"}" }
         }
     }
 
@@ -73,23 +73,23 @@ class MainActivity : AppCompatActivity() {
     private fun startPlayback(video: VideoItem) {
         playbackJob?.cancel()
         PlaybackBridgeService.start(this, video.title)
-        status.text = "Resolving stream: \${video.title}"
+        status.text = "Resolving stream: ${video.title}"
         playbackJob = lifecycleScope.launch {
             val stream = runCatching { parser.resolve(video.videoId) }.getOrElse {
-                status.text = "Stream resolve failed: \${it.message ?: "unknown"}"
+                status.text = "Stream resolve failed: ${it.message ?: "unknown"}"
                 return@launch
             }
             if (stream.videoUrl == null && stream.audioUrl == null) {
                 status.text = "No direct media URLs were returned"
                 return@launch
             }
-            status.text = "Extracting stream • \${notifyBridge.diagnose()}"
+            status.text = "Extracting stream • ${notifyBridge.diagnose()}"
             var timeMs = 0L
             while (isActive && timeMs < MAX_STREAM_MS) {
                 val frame = stream.videoUrl?.let { url -> withContext(Dispatchers.IO) { frameDownsampler.frame(url, timeMs) } }
                 val audio = stream.audioUrl?.let { url -> withContext(Dispatchers.IO) { audioDownsampler.decode(url, timeMs, AUDIO_WINDOW_MS) } }
                 if (frame == null && audio == null) {
-                    status.text = "No decodable media at \${timeMs}ms; stopping"
+                    status.text = "No decodable media at ${timeMs}ms; stopping"
                     break
                 }
                 var sent = false
@@ -100,7 +100,7 @@ class MainActivity : AppCompatActivity() {
                     break
                 }
                 timeMs += AUDIO_WINDOW_MS
-                status.text = "Streaming • \${timeMs / 1000}s"
+                status.text = "Streaming • ${timeMs / 1000}s"
                 delay(40)
             }
             if (isActive) status.text = "Stream loop ended"
