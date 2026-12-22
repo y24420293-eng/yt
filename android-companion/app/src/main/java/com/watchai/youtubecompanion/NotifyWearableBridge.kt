@@ -1,4 +1,4 @@
-package com.watchai.youtubecompanion
+package com.yt.watch
 
 /**
  * Boundary for Notify for Xiaomi's custom xms-wearable-lib_1.4_release.aar.
