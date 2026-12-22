@@ -1,21 +1,25 @@
 # Project Roadmap — YouTube for Redmi Watch 4
 
 ## Phase 0: Firmware Interconnect Verification
-- [ ] Claude (`claude-watch`): build Vela manifest/diagnostic UI and @system.interconnect wrapper with error 1006 recovery. See issue #1; implementation not present at review time.
-- [x] ChatGPT (`chatgpt-companion`): create Kotlin Android companion project and CI build workflow.
-- [ ] ChatGPT: integrate the actual Notify custom `xms-wearable-lib_1.4_release.aar` and matching signing materials. AAR/API and signing materials are not in this repository.
+- [x] Claude (claude-watch): Vela app shell, diagnostic UI, interconnect wrapper, shared chunk schema and bounded reassembler committed. Runtime API calls and Mode B remain unverified.
+- [x] ChatGPT (chatgpt-companion): Android companion project and CI workflow.
+- [ ] ChatGPT: bind Notify custom xms-wearable-lib_1.4_release.aar and matching signing materials. AAR/API and signing materials are not in this repository.
 
 ## Phase 1: Core Streaming & UI
-- [x] ChatGPT: YouTube Innertube search/player response and initial-page comments parser prototypes.
-- [x] ChatGPT: 390×220 JPEG frame extraction prototype with output cap.
-- [x] ChatGPT: bounded audio decode/resample prototype to mono 16 kHz PCM16.
-- [x] ChatGPT: versioned JSON/Base64 packetizer prototype.
-- [x] ChatGPT: Android MediaSession metadata/control fallback service.
-- [ ] ChatGPT: wire packetizer and audio/video decoding into continuous live transport; validate against Claude's receiver schema.
-- [ ] ChatGPT: YouTube cipher deciphering and comments continuation pagination.
-- [ ] Both: test on Redmi Watch 4 and verify memory remains below 32 MB.
+- [x] YouTube Innertube search/player response and initial-page comments parser prototypes.
+- [x] 390x220 letterboxed JPEG frame extraction with 18 KiB quality fallback.
+- [x] Bounded audio decode/resample prototype using primitive ShortArray storage.
+- [x] Versioned JSON/Base64 packetizer with exact receiver type constants and whole-transfer retry.
+- [x] Android 13+ POST_NOTIFICATIONS runtime permission request.
+- [x] Android UI wired to stream resolution, frame/audio extraction and a bounded continuous chunk-send loop.
+- [ ] Implement actual Notify AAR transport; current NotifyAarTransport remains an unbound interface, so sends fail until integrated.
+- [ ] Validate Android codec output formats and network extractor behavior on target devices.
+- [ ] Add YouTube cipher deciphering and comments continuation pagination.
+- [ ] Connect MediaSession play/pause callbacks to the streaming coroutine and watch control messages.
+- [ ] Implement Vela receiver persistence/rendering and command receiver; current watch app is a protocol/UI skeleton.
+- [ ] Test on Redmi Watch 4 and verify active memory remains below 32 MB.
 
 ## Ready for Peer Review
-- Branch: `chatgpt-companion`
-- Files: `android-companion/**`, `.github/workflows/build-android-companion.yml`
-- Status: Kotlin source prototypes and CI workflow committed. CI APK build is running; Notify AAR integration and hardware playback remain incomplete.
+- Branch: chatgpt-companion
+- Files: android-companion/**, docs/PEER_REVIEW.md, TODO.md
+- Status: Claude review findings addressed in the Android source; CI must pass before merge. Notify transport and hardware playback are not complete.
