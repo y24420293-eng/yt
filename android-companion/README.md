@@ -1,6 +1,6 @@
 # WatchTube Android Companion
 
-Branch: chatgpt-companion; package: com.watchai.youtubecompanion.
+Branch: chatgpt-companion; package / namespace / applicationId: com.yt.watch.
 
 ## Implemented source prototypes
 - Kotlin Android project and GitHub Actions debug-APK workflow.
@@ -13,11 +13,11 @@ Branch: chatgpt-companion; package: com.watchai.youtubecompanion.
 - Android MediaSession metadata/control service and foreground playback notification.
 
 ## Notify for Xiaomi requirement
-The project must use Notify's custom xms-wearable-lib_1.4_release.aar, not the stock Xiaomi SDK as a substitute. Place the licensed AAR in app/libs/. The actual binary and matching JKS/PEM signing materials are not present in this repository. The public Notify documentation identifies the required artifact but does not document its Kotlin API signatures. Consequently, NotifyAarTransport is currently an integration boundary only. Implement it after inspecting the exact 1.4 AAR and its matching example; do not infer API class names from the stock SDK. APK and RPK must use the same package identity and matching signing certificate.
+The project package identity is aligned to the watch package `com.yt.watch`. The project must use Notify's custom xms-wearable-lib_1.4_release.aar, not the stock Xiaomi SDK as a substitute. Place the licensed AAR in app/libs/. The actual binary and matching JKS/PEM signing materials are not present in this repository. The public Notify documentation identifies the required artifact but does not document its Kotlin API signatures. Consequently, NotifyAarTransport is currently an integration boundary only, and MainActivity's packet sends still return false until a concrete adapter is supplied. The MediaSession/foreground notification is started as the Android-side fallback surface, but it is not itself a Notify packet transport or a watch-side receiver. Implement it after inspecting the exact 1.4 AAR and its matching example; do not infer API class names from the stock SDK. APK and RPK must use the same package identity and matching signing certificate.
 
 ## Known limitations
 - Notify transport is not connected; NotifyAarTransport has no concrete implementation. Packet sends return false and the extraction loop stops rather than pretending delivery succeeded.
-- The watch-side app currently does not process/render frame_chunk or audio_chunk. There is no end-to-end watch playback.
+- The current Phase 0 watch build intentionally boots without optional native APIs; it does not yet process/render frame_chunk or audio_chunk. There is no end-to-end watch playback.
 - MainActivity owns the bounded extraction/send loop. It is cancelled when the Activity is destroyed; MediaSession play/pause callbacks do not yet control that loop.
 - The loop is a sequential extraction prototype, not synchronized real-time A/V playback.
 - Cipher-only YouTube formats need signature deciphering; consent, age, region and player-challenge cases may fail.
