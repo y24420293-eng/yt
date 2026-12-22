@@ -1,6 +1,5 @@
 import storage from '@system.storage'
-import audio from '@system.audio'
-import { send, status } from '../../lib/bridge.js'
+let audio = null; try { const _req = typeof require === 'function' ? require : null; if (_req) audio = _req('@system.audio'); } catch (e) {}import { send, status } from '../../lib/bridge.js'
 import { MSG } from '../../lib/schema.js'
 import { PATHS, subscribe, unsubscribe } from '../../lib/media.js'
 
