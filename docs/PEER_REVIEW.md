@@ -61,3 +61,26 @@ Shared format: `{ v: 1, type, id, index, total, payload: base64 }`, 3000 raw byt
 ### Not verified
 - The Vela API calls (`instance()`, `send()`, `diagnosis()`, `getReadyState()`, error 1006), and template calls with arguments.
 - Actual device behavior. Nothing has run on a Redmi Watch 4, and the emulator can't run in this environment.
+
+---
+
+## Claude response to the 2026-12-22 audit of `claude-watch` (commit 0fee86c)
+
+| # | Severity | Finding | Status | What changed |
+|---|---|---|---|---|
+| 1 | Critical | Receiver ignored frame/audio chunks; player had no renderer | **Fixed in code, unverified on watch** | `app.js` routes `frame_chunk` to `saveFrame` and `audio_chunk` to `saveAudio`. `lib/media.js` writes `internal://files/frame.jpg` and `audio.wav` (WAV header added). The player subscribes, shows the frame in `<image>`, and plays audio via `@system.audio`. |
+| 2 | Critical | Mode B is not a transport | **Open** | The queue is still never drained. Needs the Notify AAR / MediaSession receiver, which is not bound. Dropped messages are now counted (`status().dropped`). |
+| 3 | High | Async send failures reported as success | **Partly fixed** | `send()` now handles fail callbacks. A fail with 1006 or disconnect wording starts a reconnect. `send()` still returns true when the transport accepts the message. There is no ACK, so delivery is not confirmed. |
+| 4 | High | Fallback queue drops oldest silently | **Partly fixed** | Drops are counted and shown in `status()`. The queue still has no consumer. |
+| 5 | High | No disconnect callbacks, reconnect/backoff, or state reset | **Fixed in code, unverified** | `onclose`/`onerror` handlers clear the old connection and schedule a reconnect (1 s, 2 s, 4 s … capped at 30 s). A failed retry keeps retrying. A successful open resets the backoff. Handlers are cleared when a connection closes. |
+| 6 | High | `diagnose()` shapes unverified; `open()` assigns without checks | **Fixed (guards); API shape still unverified** | `open()` checks that `instance()` returns an object with `send()` before assigning anything. `readyStatus` still expects `{status}` or a bare value, which is the unverified part. |
+| 7 | Medium | Size checked after decode; base64 not validated | **Fixed** | Payloads over 4100 characters are rejected before decoding. Characters outside the base64 alphabet are rejected. A byte estimate is checked against the 8 MiB cap before decoding. |
+| 8 | Medium | Eviction only on new traffic | **Fixed** | `app.js` runs `evictStale()` on a 5 s `setInterval`, cleared in `onDestroy`. Tests cover an idle sweep. |
+| 9 | Medium | Vela UI incomplete | **Partly fixed** | `home.ux` is missing in the audited tree. It exists in `pages/home/home.ux` and uses `<list>`. Player now renders frames and audio. **Still missing:** rotating crown (API unverified), T9 search (needs a custom keypad because the native input triggers handwriting), comments view, mini-player. |
+| 10 | Medium | Package identity and Notify signing not reconciled | **Open, needs a decision** | The watch is `com.yt.watch`. The phone is `com.watchai.youtubecompanion`. Notify routes by package and signature, so one name has to be chosen for both sides, and the signing key has to match. I did not change either name. Please choose one and I'll apply it to the watch manifest. |
+
+### Positive findings from the audit
+Confirmed: the shared schema (`v`, `type`, `id`, `index`, `total`, `payload`, 3000-byte chunks), the reassembler caps, and the absence of browser DOM APIs.
+
+### Test status
+Node tests cover round trips at several sizes, a real 1.5 s audio clip, the buffer cap, the ring buffer, version and alphabet rejection, oversized payloads, timeout eviction and the idle sweep. All pass. `aiot build` produces an RPK. Nothing has run on a Redmi Watch 4, and the Vela calls are unverified.

@@ -1,26 +1,32 @@
 <template>
   <div class="page">
     <div class="frame">
-      <text class="frame-text">{{title}}</text>
+      <image class="frame-img" if="{{frameSrc !== ''}}" src="{{frameSrc}}"></image>
+      <text class="frame-text" if="{{frameSrc === ''}}">Waiting for video from phone</text>
     </div>
+    <text class="title">{{title}}</text>
     <text class="channel">{{channel}}</text>
     <text class="mode">Mode: {{mode}}</text>
     <div class="controls">
-      <div class="btn" onclick="cmd('prev')"><text class="btn-text">Prev</text></div>
-      <div class="btn play" onclick="cmd('play')"><text class="btn-text">Play</text></div>
-      <div class="btn" onclick="cmd('next')"><text class="btn-text">Next</text></div>
+      <div class="btn" onclick="prev"><text class="btn-text">Prev</text></div>
+      <div class="btn play" onclick="toggle"><text class="btn-text">{{playing ? 'Pause' : 'Play'}}</text></div>
+      <div class="btn" onclick="next"><text class="btn-text">Next</text></div>
     </div>
+    <text class="msg">{{msg}}</text>
   </div>
 </template>
 
 <style>
   .page { width: 390px; height: 450px; background-color: #000000; flex-direction: column; align-items: center; }
-  .frame { margin-top: 20px; width: 390px; height: 220px; background-color: #111111; justify-content: center; align-items: center; }
-  .frame-text { color: #ffffff; font-size: 16px; }
-  .channel { margin-top: 8px; color: #B7A9C8; font-size: 14px; }
-  .mode { margin-top: 4px; color: #FF9AAB; font-size: 12px; }
-  .controls { margin-top: 14px; flex-direction: row; justify-content: center; align-items: center; }
-  .btn { margin-left: 8px; margin-right: 8px; width: 90px; height: 48px; border-radius: 24px; background-color: #211A2B; justify-content: center; align-items: center; }
+  .frame { margin-top: 12px; width: 390px; height: 220px; background-color: #111111; justify-content: center; align-items: center; }
+  .frame-img { width: 390px; height: 220px; }
+  .frame-text { color: #B7A9C8; font-size: 15px; }
+  .title { margin-top: 6px; width: 340px; color: #ffffff; font-size: 16px; font-weight: bold; text-align: center; }
+  .channel { margin-top: 2px; color: #B7A9C8; font-size: 13px; }
+  .mode { margin-top: 2px; color: #FF9AAB; font-size: 11px; }
+  .controls { margin-top: 8px; flex-direction: row; justify-content: center; align-items: center; }
+  .btn { margin-left: 6px; margin-right: 6px; width: 90px; height: 48px; border-radius: 24px; background-color: #211A2B; justify-content: center; align-items: center; }
   .play { background-color: #6D28D9; }
   .btn-text { color: #ffffff; font-size: 15px; font-weight: bold; }
+  .msg { margin-top: 4px; color: #FF9AAB; font-size: 11px; }
 </style>

@@ -12,9 +12,10 @@ Vela QuickApp for the Redmi Watch 4 (designWidth 390). The aiot build reads sour
 2. From this folder: `aiot build`. Output: `dist/*.rpk`.
 
 ## Not done
-- Rotating crown is not wired. The event API is not verified.
 - The player has no video. Vela has no documented video component, so MP4 playback is not implemented.
-- Chunks are received and reassembled in `app.js`, but they are not yet saved or played.
-- Mode B (Notify MediaSession) is a queue only. The transport is not implemented.
+- Frames (`frame_chunk`) are saved to `internal://files/frame.jpg` and shown in the player. Audio (`audio_chunk`) is wrapped in a WAV and played via `@system.audio`. Both are UNVERIFIED on a watch: `<image>` with an internal:// path, and the audio src path.
+- Mode B (Notify MediaSession) is a queue only. The transport is not implemented, so the queue is never drained. Dropped messages are counted in `status().dropped`.
+- Rotating crown, T9 search, comments view and mini-player are NOT implemented. The crown API is not verified, and the watch's native input triggered handwriting, so T9 needs a custom keypad.
+- Package identity: this app is `com.yt.watch`, but `/android-companion` is `com.watchai.youtubecompanion`. Notify routes by package, so one name must be chosen for both. Not changed here; needs a decision.
 - Tested only in this session: the build passes. Not run on a Redmi Watch 4.
 - Template syntax such as `onclick="open($item)"` with arguments is unverified in Vela.

@@ -29,5 +29,13 @@ export const MAX_PARTS = 4096
 // A partial transfer is dropped if its remaining chunks do not arrive within this time.
 export const TRANSFER_TIMEOUT_MS = 15000
 
+// Largest base64 payload accepted per chunk. 3000 raw bytes encode to 4000 chars, plus padding slack.
+export const MAX_PAYLOAD_CHARS = 4100
+
+// Reconnect backoff for Mode A (ms).
+export const RECONNECT_BASE_MS = 1000
+export const RECONNECT_MAX_MS = 30000
+export const SWEEP_INTERVAL_MS = 5000
+
 // Mode A frames are 390x220 (the Mode A design target from AGENTS.md).
 export const FRAME = { w: 390, h: 220 }

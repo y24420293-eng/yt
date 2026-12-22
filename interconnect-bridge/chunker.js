@@ -1,5 +1,7 @@
 // Base64 encoding, chunking, a fixed-size ring buffer and a reassembler. Owner: Claude.
-import { CHUNK_BYTES, CHUNK_TYPES, MAX_BUFFER_BYTES, MAX_PARTS, MAX_PENDING_TRANSFERS, PROTOCOL_VERSION, TRANSFER_TIMEOUT_MS } from './schema.js'
+import { CHUNK_BYTES, CHUNK_TYPES, MAX_BUFFER_BYTES, MAX_PARTS, MAX_PAYLOAD_CHARS, MAX_PENDING_TRANSFERS, PROTOCOL_VERSION, TRANSFER_TIMEOUT_MS } from './schema.js'
+
+const B64_RE = /^[A-Za-z0-9+/_-]*={0,2}$/
 
 const B64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/'
 
@@ -109,6 +111,10 @@ export class Reassembler {
       return { error: 'bad chunk header' }
     }
     if (typeof msg.payload !== 'string') return { error: 'missing payload' }
+    // Check size and alphabet BEFORE decoding, so a bad packet cannot allocate memory.
+    if (msg.payload.length > MAX_PAYLOAD_CHARS) return { error: 'payload too large' }
+    if (!B64_RE.test(msg.payload)) return { error: 'invalid base64' }
+    const estimated = Math.floor((msg.payload.length * 3) / 4)
     let t = this.pending[id]
     if (!t) {
       if (this.dropped.indexOf(id) !== -1) return null
@@ -118,6 +124,7 @@ export class Reassembler {
     }
     if (t.total !== total) return this.drop(id, 'total changed mid-transfer')
     if (t.parts[index]) return null // duplicate, ignore
+    if (t.bytes + estimated > this.maxBytes) return this.drop(id, 'transfer exceeds buffer cap')
     const part = decodeBase64(msg.payload)
     t.bytes += part.length
     if (t.bytes > this.maxBytes) return this.drop(id, 'transfer exceeds buffer cap')
@@ -134,7 +141,7 @@ export class Reassembler {
     return { done: out, type: msg.type, id: String(msg.id) }
   }
 
-  // Drops partial transfers that stopped arriving, so a lost chunk cannot hold a slot forever.
+  // Drops partial transfers that stopped arriving. Also called on a timer (see app.js), so idle memory is freed too.
   evictStale() {
     const now = Date.now()
     for (const id of Object.keys(this.pending)) {
