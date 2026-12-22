@@ -37,7 +37,7 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(24, 32, 24, 24) }
         status = TextView(this).apply { text = "WatchTube • Redmi Watch 4"; textSize = 20f }
-        query = EditText(this).apply { hint = "Search YouTube"; singleLine = true }
+        query = EditText(this).apply { hint = "Search YouTube"; setSingleLine(true) }
         val search = Button(this).apply { text = "Search"; setOnClickListener { runSearch() } }
         val connect = Button(this).apply { text = "Diagnose Notify bridge"; setOnClickListener { status.text = notifyBridge.diagnose() } }
         results = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
