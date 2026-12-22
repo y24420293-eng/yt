@@ -1,5 +1,5 @@
 // Base64 encoding, chunking, a fixed-size ring buffer and a reassembler. Owner: Claude.
-import { CHUNK_BYTES, MAX_BUFFER_BYTES, MAX_PARTS, MAX_PENDING_TRANSFERS, MSG } from './schema.js'
+import { CHUNK_BYTES, CHUNK_TYPES, MAX_BUFFER_BYTES, MAX_PARTS, MAX_PENDING_TRANSFERS, PROTOCOL_VERSION, TRANSFER_TIMEOUT_MS } from './schema.js'
 
 const B64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/'
 
@@ -37,13 +37,13 @@ export function decodeBase64(str) {
   return out
 }
 
-// Split bytes into { type, id, index, total, size, data } messages.
-export function splitIntoMessages(id, u8, chunkBytes = CHUNK_BYTES) {
+// Split bytes into { v, type, id, index, total, payload } messages (same shape as WatchPacketizer.kt).
+export function splitIntoMessages(type, id, u8, chunkBytes = CHUNK_BYTES) {
   const total = Math.max(1, Math.ceil(u8.length / chunkBytes))
   const msgs = []
   for (let index = 0; index < total; index++) {
     const part = u8.subarray(index * chunkBytes, Math.min(u8.length, (index + 1) * chunkBytes))
-    msgs.push({ type: MSG.CHUNK, id, index, total, size: part.length, data: encodeBase64(part) })
+    msgs.push({ v: PROTOCOL_VERSION, type, id: String(id), index, total, payload: encodeBase64(part) })
   }
   return msgs
 }
@@ -89,30 +89,36 @@ export class RingBuffer {
 
 // Rebuilds transfers from chunk messages. Drops partial transfers that break the limits.
 export class Reassembler {
-  constructor(maxBytes = MAX_BUFFER_BYTES) {
+  constructor(maxBytes = MAX_BUFFER_BYTES, timeoutMs = TRANSFER_TIMEOUT_MS) {
     this.maxBytes = maxBytes
+    this.timeoutMs = timeoutMs
     this.pending = {} // id -> { total, parts, got, bytes }
     this.pendingCount = 0
+    this.dropped = [] // recently dropped ids; late chunks for them are ignored
   }
 
-  // Returns { done: Uint8Array } when a transfer completes, { error } on a bad message, or null while waiting.
+  // Returns { done: Uint8Array, type, id } when a transfer completes, { error } on a bad message, or null while waiting.
   accept(msg) {
-    if (!msg || msg.type !== MSG.CHUNK) return null
-    const id = String(msg.id)
+    this.evictStale()
+    if (!msg || CHUNK_TYPES.indexOf(msg.type) === -1) return null
+    if (msg.v !== PROTOCOL_VERSION) return { error: 'unsupported protocol version ' + msg.v }
+    const id = msg.type + ':' + String(msg.id)
     const index = Number(msg.index)
     const total = Number(msg.total)
     if (!Number.isInteger(index) || !Number.isInteger(total) || total < 1 || total > MAX_PARTS || index < 0 || index >= total) {
       return { error: 'bad chunk header' }
     }
+    if (typeof msg.payload !== 'string') return { error: 'missing payload' }
     let t = this.pending[id]
     if (!t) {
+      if (this.dropped.indexOf(id) !== -1) return null
       if (this.pendingCount >= MAX_PENDING_TRANSFERS) return { error: 'too many transfers pending' }
-      t = this.pending[id] = { total, parts: new Array(total), got: 0, bytes: 0 }
+      t = this.pending[id] = { total, parts: new Array(total), got: 0, bytes: 0, started: Date.now() }
       this.pendingCount++
     }
     if (t.total !== total) return this.drop(id, 'total changed mid-transfer')
     if (t.parts[index]) return null // duplicate, ignore
-    const part = decodeBase64(msg.data || '')
+    const part = decodeBase64(msg.payload)
     t.bytes += part.length
     if (t.bytes > this.maxBytes) return this.drop(id, 'transfer exceeds buffer cap')
     t.parts[index] = part
@@ -125,7 +131,15 @@ export class Reassembler {
     for (const p of t.parts) { out.set(p, o); o += p.length }
     delete this.pending[id]
     this.pendingCount--
-    return { done: out, id }
+    return { done: out, type: msg.type, id: String(msg.id) }
+  }
+
+  // Drops partial transfers that stopped arriving, so a lost chunk cannot hold a slot forever.
+  evictStale() {
+    const now = Date.now()
+    for (const id of Object.keys(this.pending)) {
+      if (now - this.pending[id].started > this.timeoutMs) this.drop(id, 'timed out')
+    }
   }
 
   drop(id, reason) {
@@ -133,6 +147,8 @@ export class Reassembler {
       delete this.pending[id]
       this.pendingCount--
     }
+    this.dropped.push(id)
+    if (this.dropped.length > 16) this.dropped.shift()
     return { error: reason }
   }
 }
