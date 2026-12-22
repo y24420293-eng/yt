@@ -53,7 +53,7 @@ jobs:
           import sys
 
           bad = []
-          pattern = re.compile(r"(?:require\\s*\\(\\s*['\\"]|from\\s*['\\"]|import\\s*['\\"])(@system\\.[^'\\"]+)")
+          pattern = re.compile(r"""(?:require\s*\(\s*['"]|from\s*['"]|import\s*['"])(@system\.[^'"]+)""")
           for path in Path("src").rglob("*.js"):
               source = path.read_text(encoding="utf-8")
               for match in pattern.finditer(source):
@@ -62,7 +62,7 @@ jobs:
                       bad.append(f"{path}: {module}")
           if bad:
               print("Undeclared/disabled native interfaces found:")
-              print("\\n".join(bad))
+              print("\n".join(bad))
               sys.exit(1)
           print("Phase 0 interface allowlist passed: only @system.router is imported.")
           PY
@@ -117,7 +117,7 @@ jobs:
                                   if token in body:
                                       offenders.append(f"{name}: {token}")
                       if offenders:
-                          raise SystemExit("Disabled interconnect/audio API leaked into RPK:\\n" + "\\n".join(offenders))
+                      raise SystemExit("Disabled interconnect/audio API leaked into RPK:\n" + "\n".join(offenders))
 
                   print(f"PASS {rpk}: route, visible diagnostic, no JSC, no interconnect/audio API")
               except SystemExit:
