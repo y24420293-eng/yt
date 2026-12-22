@@ -1,0 +1,7 @@
+<template>
+  <div class="app"></div>
+</template>
+
+<style>
+  .app { width: 390px; height: 450px; background-color: #000000; }
+</style>
