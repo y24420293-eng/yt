@@ -1,7 +1,9 @@
+let interconnect = null;
+try { const _req = typeof require === 'function' ? require : null; if (_req) interconnect = _req('@system.interconnect'); } catch (e) {}
 // @system.interconnect wrapper with fallback and reconnect. Owner: Claude (branch claude-watch).
 // UNVERIFIED against Vela docs: diagnosis(), getReadyState(), instance(), send(), onclose, error code 1006.
 // Each call is guarded at runtime, so a wrong guess shows up in the diagnostic screen instead of crashing.
-let interconnect = null; try { interconnect = require('@system.interconnect'); } catch (e) {}import { MSG, RECONNECT_BASE_MS, RECONNECT_MAX_MS } from './schema.js'
+import { MSG, RECONNECT_BASE_MS, RECONNECT_MAX_MS } from './schema.js'
 
 export const MODE = { NONE: 'none', INTERCONNECT: 'interconnect', FALLBACK: 'mediasession' }
 const FALLBACK_QUEUE_MAX = 50

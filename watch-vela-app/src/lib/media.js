@@ -1,3 +1,5 @@
+let audio = null;
+try { const _req = typeof require === 'function' ? require : null; if (_req) audio = _req('@system.audio'); } catch (e) {}
 // Stores completed frames and audio on the watch and tells the player to refresh. Owner: Claude.
 import file from '@system.file'
 
