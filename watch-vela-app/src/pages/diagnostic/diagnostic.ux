@@ -1,6 +1,8 @@
 <template>
   <div class="root">
-    <text>BOOT OK</text>
+    <text class="heading">YT WATCH</text>
+    <text class="status">BOOT OK</text>
+    <text class="detail">PHASE 0 • ROUTER ONLY</text>
   </div>
 </template>
 
@@ -9,7 +11,27 @@
     width: 390px;
     height: 450px;
     background-color: #000000;
+    flex-direction: column;
     justify-content: center;
     align-items: center;
+  }
+
+  .heading {
+    color: #ffffff;
+    font-size: 30px;
+    font-weight: bold;
+  }
+
+  .status {
+    margin-top: 18px;
+    color: #00ff88;
+    font-size: 42px;
+    font-weight: bold;
+  }
+
+  .detail {
+    margin-top: 14px;
+    color: #ffffff;
+    font-size: 13px;
   }
 </style>
