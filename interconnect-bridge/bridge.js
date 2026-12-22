@@ -1,5 +1,5 @@
-let interconnect = null;
-try { const _req = typeof require === 'function' ? require : null; if (_req) interconnect = _req('@system.interconnect'); } catch (e) {}
+// Phase 0: do not resolve optional native modules until firmware support is verified.
+const interconnect = null
 // @system.interconnect wrapper with fallback and reconnect. Owner: Claude (branch claude-watch).
 // UNVERIFIED against Vela docs: diagnosis(), getReadyState(), instance(), send(), onclose, error code 1006.
 // Each call is guarded at runtime, so a wrong guess shows up in the diagnostic screen instead of crashing.
