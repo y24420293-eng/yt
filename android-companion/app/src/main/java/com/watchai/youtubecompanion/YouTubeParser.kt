@@ -1,4 +1,4 @@
-package com.watchai.youtubecompanion
+package com.yt.watch
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
