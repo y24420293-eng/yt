@@ -32,11 +32,11 @@ jobs:
           mkdir -p sign/debug sign/release
           openssl req -newkey rsa:2048 -nodes \
             -keyout sign/debug/private.pem \
-            -x509 -days 1 -out sign/debug/certificate.pem \
+            -x509 -days 3650 -out sign/debug/certificate.pem \
             -subj "/CN=Redmi Watch 4 YT Debug Build"
           openssl req -newkey rsa:2048 -nodes \
             -keyout sign/release/private.pem \
-            -x509 -days 1 -out sign/release/certificate.pem \
+            -x509 -days 3650 -out sign/release/certificate.pem \
             -subj "/CN=Redmi Watch 4 YT Release Build"
 
       - name: Sync interconnect bridge
@@ -44,9 +44,53 @@ jobs:
           chmod +x scripts/sync-bridge.sh
           ./scripts/sync-bridge.sh
 
-      - name: Build RPK
+      - name: Enforce Phase 0 native-interface allowlist
         working-directory: watch-vela-app
-        run: aiot build
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          import sys
+
+          bad = []
+          pattern = re.compile(r"(?:require\s*\(\s*['\"]|from\s*['\"]|import\s*['\"])(@system\.[^'\"]+)")
+          for path in Path("src").rglob("*.js"):
+              source = path.read_text(encoding="utf-8")
+              for match in pattern.finditer(source):
+                  module = match.group(1)
+                  if module != "@system.router":
+                      bad.append(f"{path}: {module}")
+          if bad:
+              print("Undeclared/disabled native interfaces found:")
+              print("\n".join(bad))
+              sys.exit(1)
+          print("Phase 0 interface allowlist passed: only @system.router is imported.")
+          PY
+
+      - name: Build RPK (plain JavaScript; JSC is disabled by default)
+        working-directory: watch-vela-app
+        run: |
+          set -euo pipefail
+          aiot build
+          python3 - <<'PY'
+          from pathlib import Path
+          from zipfile import ZipFile
+          import sys
+
+          rpks = list(Path("dist").glob("*.rpk"))
+          if not rpks:
+              raise SystemExit("No RPK generated")
+          for rpk in rpks:
+              try:
+                  with ZipFile(rpk) as package:
+                      jsc = [name for name in package.namelist() if name.endswith(".jsc")]
+                  if jsc:
+                      print(f"Unexpected JSC bytecode in {rpk}: {jsc}")
+                      sys.exit(1)
+                  print(f"Verified plain-JS package (no .jsc entries): {rpk}")
+              except Exception as exc:
+                  raise SystemExit(f"Could not inspect RPK archive {rpk}: {exc}")
+          PY
 
       - name: Upload RPK artifact
         uses: actions/upload-artifact@v4

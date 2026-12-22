@@ -127,3 +127,16 @@ Node tests cover round trips at several sizes, a real 1.5 s audio clip, the buff
 - Android package alignment: source changes pushed; CI build still needs to be checked on the new head.
 - Phase 0 RPK: must be built after the sync-script change and installed on the Redmi Watch 4. A successful GitHub build only verifies packaging, not device boot.
 - Root cause: optional native module resolution at module scope is the strongest code-level suspect; definitive attribution requires a runtime crash log or a successful Phase 0 boot comparison.
+
+
+---
+
+## Follow-up Phase 0 launch-hardening check — 2026-12-22
+
+- Confirmed `src/common/logo.png` is present and its PNG IHDR is 192×192.
+- Manifest now explicitly sets `"type": "app"`, keeps `minAPILevel: 1` and `minPlatformVersion: 1`, and declares only `system.router`.
+- Removed all `@system.storage` imports and page-level native bridge/media imports from the Phase 0 pages. The only permitted system module import is `@system.router`.
+- CI now scans all JS sources after bridge sync and fails if any other `@system.*` module is imported or required.
+- Both temporary CI certificates now use `openssl -days 3650` instead of one day.
+- CI continues to use `aiot build`, not `aiot release --enable-jsc`. Xiaomi's build-parameter documentation lists `--enable-jsc` default as false; CI additionally inspects the generated RPK archive and fails if any `.jsc` entry is present.
+- This is still a diagnostic-only Phase 0 build. The home/player source has been reduced to avoid loading storage, audio, or interconnect modules; it is not a functional YouTube client.
