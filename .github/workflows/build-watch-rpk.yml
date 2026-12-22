@@ -1,0 +1,59 @@
+name: Build Redmi Watch 4 Vela RPK
+
+on:
+  push:
+    branches:
+      - main
+      - claude-watch
+
+permissions:
+  contents: read
+
+jobs:
+  build-watch-rpk:
+    name: Build watch-vela-app
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: watch-vela-app/package-lock.json
+
+      - name: Install AIoT toolkit
+        run: npm install --global aiot-toolkit@2.0.5
+
+      - name: Generate temporary debug and release signing keys
+        working-directory: watch-vela-app
+        run: |
+          set -euo pipefail
+          mkdir -p sign/debug sign/release
+          openssl req -newkey rsa:2048 -nodes \
+            -keyout sign/debug/private.pem \
+            -x509 -days 1 -out sign/debug/certificate.pem \
+            -subj "/CN=Redmi Watch 4 YT Debug Build"
+          openssl req -newkey rsa:2048 -nodes \
+            -keyout sign/release/private.pem \
+            -x509 -days 1 -out sign/release/certificate.pem \
+            -subj "/CN=Redmi Watch 4 YT Release Build"
+
+      - name: Sync interconnect bridge
+        run: |
+          chmod +x scripts/sync-bridge.sh
+          ./scripts/sync-bridge.sh
+
+      - name: Build RPK
+        working-directory: watch-vela-app
+        run: aiot build
+
+      - name: Upload RPK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: redmi-watch4-yt-rpk
+          path: watch-vela-app/dist/*.rpk
+          if-no-files-found: error
+          retention-days: 14
