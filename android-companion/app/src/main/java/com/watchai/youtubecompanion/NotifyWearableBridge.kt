@@ -18,11 +18,9 @@ class NotifyWearableBridge(
     private val transport: NotifyAarTransport? = null
 ) {
     fun diagnose(): String {
-        if (transport == null) {
-            return "Notify custom AAR adapter is not bound. Add xms-wearable-lib_1.4_release.aar and implement NotifyAarTransport against its verified API."
-        }
+        val active = transport ?: return "Notify custom AAR adapter is not bound. Add xms-wearable-lib_1.4_release.aar and implement NotifyAarTransport against its verified API."
         return runCatching {
-            if (transport.connect()) "Notify transport connected" else "Notify transport did not connect"
+            if (active.connect()) "Notify transport connected" else "Notify transport did not connect"
         }.getOrElse { "Notify transport error: ${it.message ?: it.javaClass.simpleName}" }
     }
 
