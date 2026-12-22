@@ -9,8 +9,8 @@ We are building the ultimate YouTube client for the **Redmi Watch 4** (`390×450
    - Do **NOT** use Xiaomi's stock `com.xiaomi.xms.wearable` SDK (blocked outside approved Mi Fitness builds).
    - Target Notify for Xiaomi's custom Android bridge library (`xms-wearable-lib_1.4_release.aar` from `mibandnotify.com`) paired with matching `.jks` / `.pem` signing certificates.
 3. **Redmi Watch 4 Firmware Check & Fallback:**
-   - HyperOS 1.0 firmware on Redmi Watch 4 can restrict `@system.interconnect` (throwing error `1006` or undefined module).
-   - **Phase 0 Diagnostic:** First build a diagnostic check calling `connect.diagnosis()` and `connect.getReadyState()`.
+   - HyperOS 1.0 firmware on Redmi Watch 4 can restrict `@system.interconnect` (throwing error `1006` or undefined module); optional native module resolution may be fatal even inside a JavaScript `try/catch`.
+   - **Phase 0 Boot Gate (current priority):** First build a bare-metal screen using only `system.router` + `system.storage`. Do not import or `require()` `@system.interconnect`, `@system.audio`, or `@system.file` anywhere in the Phase 0 startup dependency graph. No timers in `app.js` `onCreate`. Only after `BOOT OK` is confirmed on firmware 2.2.86 may optional APIs be enabled in a separate test build.
    - **Dual-Mode Architecture:** Support **Mode A (Full Interconnect)** for live `390×220` compressed frame/audio streaming when `@system.interconnect` returns `status: 1`, AND **Mode B (Notify MediaSession / Notification Bridge)** as an automatic fallback so audio, thumbnails, and crown playback controls work on 100% of Redmi Watch 4 firmwares.
 4. **Strict VelaJS UI Syntax:**
    - Every text string MUST be wrapped inside `<text>` tags (no raw text inside `<div>`).
