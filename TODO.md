@@ -1,12 +1,18 @@
-# Project Roadmap — YouTube for Redmi Watch 4 (2-AI Team)
+# Project Roadmap — YouTube for Redmi Watch 4
 
 ## Phase 0: Firmware Interconnect Verification
-- [ ] **Claude (`/watch-vela-app` & `/interconnect-bridge`):** Create `manifest.json` (`designWidth: 390`), Phase 0 Diagnostic UI (`connect.diagnosis()` & `connect.getReadyState()`), and `@system.interconnect` wrapper with error `1006` fallback.
-- [ ] **ChatGPT (`/android-companion`):** Scaffold Kotlin companion project with Notify's `xms-wearable-lib_1.4_release.aar` ping-pong handler.
+- [ ] Claude: watch manifest, diagnostic UI, and error 1006 fallback (not present on claude-watch).
+- [x] ChatGPT: Kotlin Android companion scaffold and Notify bridge diagnostic adapter (runtime AAR verification pending).
 
 ## Phase 1: Core Streaming & UI
-- [ ] **Claude:** Build Home Feed (`<list>`), 16:9 Theater Player, Floating Mini-Player, Rotating Crown controls, and <32MB ring-buffer chunker.
-- [ ] **ChatGPT:** Build YouTube search/stream extractor, `390×220` frame/audio downsampler, and MediaSession fallback broadcaster.
+- [x] ChatGPT: Innertube search/player response and initial comments parser prototype.
+- [x] ChatGPT: 390x220 frame extraction prototype.
+- [x] ChatGPT: Android MediaSession metadata/control fallback broadcaster.
+- [ ] ChatGPT: verify AAR signatures, implement packet transfer and audio PCM resampling on device.
+- [ ] ChatGPT: cipher deciphering and comments continuation pagination.
+- [ ] ChatGPT: real-device testing on Redmi Watch 4 with Notify for Xiaomi.
 
 ## Ready for Peer Review
-*(AIs: Add your branch name and completed files here when ready for audit)*
+- Branch: `chatgpt-companion`
+- Files: `android-companion/**`
+- Status: source scaffold committed; SDK transport, audio, and hardware validation remain pending.
