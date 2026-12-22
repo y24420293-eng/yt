@@ -27,7 +27,7 @@ class AudioPcmDownsampler {
             codec.configure(inputFormat, null, null, 0)
             codec.start()
             extractor.seekTo(startMs * 1000, MediaExtractor.SEEK_TO_CLOSEST_SYNC)
-            val samples = ArrayList<Short>(sampleRate * durationMs / 1000)
+            val samples = ArrayList<Short>((sampleRate * durationMs / 1000).toInt())
             val info = MediaCodec.BufferInfo()
             var inputDone = false
             var outputDone = false
