@@ -1,4 +1,4 @@
-package com.watchai.youtubecompanion
+package com.yt.watch
 
 import android.app.Notification
 import android.app.NotificationChannel
