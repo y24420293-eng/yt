@@ -53,7 +53,7 @@ jobs:
           import sys
 
           bad = []
-          pattern = re.compile(r"(?:require\s*\(\s*['\"]|from\s*['\"]|import\s*['\"])(@system\.[^'\"]+)")
+          pattern = re.compile(r"(?:require\\s*\\(\\s*['\\"]|from\\s*['\\"]|import\\s*['\\"])(@system\\.[^'\\"]+)")
           for path in Path("src").rglob("*.js"):
               source = path.read_text(encoding="utf-8")
               for match in pattern.finditer(source):
@@ -62,12 +62,12 @@ jobs:
                       bad.append(f"{path}: {module}")
           if bad:
               print("Undeclared/disabled native interfaces found:")
-              print("\n".join(bad))
+              print("\\n".join(bad))
               sys.exit(1)
           print("Phase 0 interface allowlist passed: only @system.router is imported.")
           PY
 
-      - name: Build RPK (plain JavaScript; JSC is disabled by default)
+      - name: Build and inspect RPK (plain JavaScript, router, and visible diagnostic)
         working-directory: watch-vela-app
         run: |
           set -euo pipefail
@@ -75,19 +75,53 @@ jobs:
           python3 - <<'PY'
           from pathlib import Path
           from zipfile import ZipFile
+          import json
           import sys
 
           rpks = list(Path("dist").glob("*.rpk"))
           if not rpks:
               raise SystemExit("No RPK generated")
+
+          forbidden = ("@system.interconnect", "@system.audio", "system.interconnect")
           for rpk in rpks:
               try:
                   with ZipFile(rpk) as package:
-                      jsc = [name for name in package.namelist() if name.endswith(".jsc")]
-                  if jsc:
-                      print(f"Unexpected JSC bytecode in {rpk}: {jsc}")
-                      sys.exit(1)
-                  print(f"Verified plain-JS package (no .jsc entries): {rpk}")
+                      names = set(package.namelist())
+                      jsc = [name for name in names if name.endswith(".jsc")]
+                      if jsc:
+                          raise SystemExit(f"Unexpected JSC bytecode in {rpk}: {jsc}")
+
+                      required = {"manifest.json", "manifest-watch.json", "app.js", "pages/diagnostic/diagnostic.js"}
+                      missing = sorted(required - names)
+                      if missing:
+                          raise SystemExit(f"RPK is missing required runtime files: {missing}")
+
+                      manifest = json.loads(package.read("manifest.json"))
+                      router = manifest.get("router", {})
+                      if router.get("entry") != "pages/diagnostic":
+                          raise SystemExit(f"Unexpected router entry: {router.get('entry')!r}")
+                      if "pages/diagnostic" not in router.get("pages", {}):
+                          raise SystemExit("Diagnostic route is absent from manifest")
+
+                      page = package.read("pages/diagnostic/diagnostic.js").decode("utf-8", "replace")
+                      if "BOOT OK" not in page:
+                          raise SystemExit("Compiled diagnostic page does not contain BOOT OK")
+                      if "#ffffff" not in page.lower() or "#00ff88" not in page.lower():
+                          raise SystemExit("Compiled diagnostic text colors are missing; page may render invisibly")
+
+                      offenders = []
+                      for name in names:
+                          if name.endswith((".js", ".json", ".txt")):
+                              body = package.read(name).decode("utf-8", "ignore").lower()
+                              for token in forbidden:
+                                  if token in body:
+                                      offenders.append(f"{name}: {token}")
+                      if offenders:
+                          raise SystemExit("Disabled interconnect/audio API leaked into RPK:\\n" + "\\n".join(offenders))
+
+                  print(f"PASS {rpk}: route, visible diagnostic, no JSC, no interconnect/audio API")
+              except SystemExit:
+                  raise
               except Exception as exc:
                   raise SystemExit(f"Could not inspect RPK archive {rpk}: {exc}")
           PY
