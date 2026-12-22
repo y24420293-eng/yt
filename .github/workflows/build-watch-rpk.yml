@@ -21,8 +21,6 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: 22
-          cache: npm
-          cache-dependency-path: watch-vela-app/package-lock.json
 
       - name: Install AIoT toolkit
         run: npm install --global aiot-toolkit@2.0.5
