@@ -1,0 +1,120 @@
+name: MiWatch Emulator smoke test
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - claude-watch
+    paths:
+      - .github/workflows/miwatch-emulator-smoke.yml
+
+permissions:
+  contents: read
+
+jobs:
+  boot-redmi-watch-4-emulator:
+    name: Boot Redmi Watch 4 emulator on Windows
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Download and inspect MiWatchEmulator v1.0
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          New-Item -ItemType Directory -Force -Path emulator, emulator-evidence | Out-Null
+          $archive = Join-Path $PWD "MiWatchEmulator.zip"
+          $url = "https://github.com/m0tral/MiWatchEmulator/releases/download/v1.0/MiWatchEmulator.zip"
+          Write-Host "Downloading official MiWatchEmulator v1.0 (large archive, about 733 MB)..."
+          Invoke-WebRequest -Uri $url -OutFile $archive
+          Expand-Archive -LiteralPath $archive -DestinationPath (Join-Path $PWD "emulator") -Force
+          Remove-Item $archive -Force
+
+          $root = (Resolve-Path (Join-Path $PWD "emulator")).Path
+          $files = Get-ChildItem -LiteralPath $root -Recurse -File
+          $files | Select-Object FullName, Length | Format-Table -AutoSize | Out-String |
+            Set-Content -Path "emulator-evidence/file-inventory.txt"
+
+          $adb = $files | Where-Object { $_.Name -ieq "adb.exe" } | Select-Object -First 1
+          if (-not $adb) {
+            throw "The release archive did not contain adb.exe. See file-inventory.txt."
+          }
+
+          $launchers = @($files | Where-Object {
+            $_.Extension -ieq ".exe" -and
+            $_.Name -match "(?i)emulator|watch" -and
+            $_.Name -notmatch "(?i)^adb"
+          } | Sort-Object @{Expression={ if ($_.Name -match "(?i)emulator") { 0 } else { 1 } }}, Name)
+
+          if ($launchers.Count -eq 0) {
+            throw "No obvious emulator/watch launcher executable was found. See file-inventory.txt."
+          }
+
+          "ADB_PATH=$($adb.FullName)" | Add-Content $env:GITHUB_ENV
+          "EMULATOR_ROOT=$root" | Add-Content $env:GITHUB_ENV
+          "EMULATOR_LAUNCHER=$($launchers[0].FullName)" | Add-Content $env:GITHUB_ENV
+          Write-Host "ADB: $($adb.FullName)"
+          Write-Host "Launcher candidate: $($launchers[0].FullName)"
+          Write-Host "Other executable candidates:"
+          $launchers | Select-Object -ExpandProperty FullName
+
+      - name: Launch emulator and verify ADB
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $launcherDir = Split-Path -Parent $env:EMULATOR_LAUNCHER
+          $process = Start-Process -FilePath $env:EMULATOR_LAUNCHER -WorkingDirectory $launcherDir -PassThru
+          "launcher_pid=$($process.Id)" | Set-Content "emulator-evidence/launch.txt"
+          "launcher=$env:EMULATOR_LAUNCHER" | Add-Content "emulator-evidence/launch.txt"
+
+          & $env:ADB_PATH start-server
+          $deadline = (Get-Date).AddMinutes(3)
+          $deviceOutput = ""
+          do {
+            Start-Sleep -Seconds 5
+            $deviceOutput = (& $env:ADB_PATH devices -l 2>&1 | Out-String)
+            $deviceOutput | Set-Content "emulator-evidence/adb-devices.txt"
+            if ($deviceOutput -match "(?m)^\S+\s+device\b") { break }
+            if ($process.HasExited) {
+              throw "Emulator launcher exited with code $($process.ExitCode) before ADB became available."
+            }
+          } while ((Get-Date) -lt $deadline)
+
+          if ($deviceOutput -notmatch "(?m)^\S+\s+device\b") {
+            throw "No online emulator appeared in ADB within three minutes. See ADB and file inventory evidence."
+          }
+
+          & $env:ADB_PATH shell uname -a 2>&1 |
+            Set-Content "emulator-evidence/system-uname.txt"
+          & $env:ADB_PATH shell ls /data/app 2>&1 |
+            Set-Content "emulator-evidence/data-app-list.txt"
+          Write-Host "ADB sees an online Xiaomi watch emulator."
+
+      - name: Capture emulator framebuffer
+        if: always()
+        shell: pwsh
+        run: |
+          if (-not $env:ADB_PATH -or -not (Test-Path $env:ADB_PATH)) {
+            Write-Host "ADB was not discovered; skipping framebuffer capture."
+            exit 0
+          }
+          $devices = (& $env:ADB_PATH devices 2>&1 | Out-String)
+          if ($devices -notmatch "(?m)^\S+\s+device\b") {
+            Write-Host "No online ADB device; skipping framebuffer capture."
+            exit 0
+          }
+          & $env:ADB_PATH shell dd if=/dev/fb0 of=/data/fb_dump.bin 2>&1 |
+            Set-Content "emulator-evidence/framebuffer-dump.txt"
+          & $env:ADB_PATH pull /data/fb_dump.bin emulator-evidence/fb_dump.bin 2>&1 |
+            Add-Content "emulator-evidence/framebuffer-dump.txt"
+
+      - name: Upload emulator diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: miwatch-emulator-smoke-evidence
+          path: emulator-evidence/
+          if-no-files-found: warn
+          retention-days: 7
