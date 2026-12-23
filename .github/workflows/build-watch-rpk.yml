@@ -117,7 +117,7 @@ jobs:
                                   if token in body:
                                       offenders.append(f"{name}: {token}")
                       if offenders:
-                      raise SystemExit("Disabled interconnect/audio API leaked into RPK:\n" + "\n".join(offenders))
+                        raise SystemExit("Disabled interconnect/audio API leaked into RPK:\n" + "\n".join(offenders))
 
                   print(f"PASS {rpk}: route, visible diagnostic, no JSC, no interconnect/audio API")
               except SystemExit:
