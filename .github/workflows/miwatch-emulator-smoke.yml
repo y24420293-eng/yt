@@ -47,13 +47,22 @@ jobs:
           if (-not (Test-Path $watchScript)) {
             throw "Redmi Watch 4 launch script was not found: $watchScript"
           }
-          Copy-Item $watchScript "emulator-evidence/run_emu_RedmiWatch4.cmd.txt"
+          Copy-Item $watchScript "emulator-evidence/run_emu_RedmiWatch4-original.cmd.txt"
+          $modelIni = Join-Path $root "MiWatchEmulator\.vela\RedmiWatch4.ini"
+          $vvdDir = Join-Path $root "MiWatchEmulator\avd\RedmiWatch4.vvd"
+          if (Test-Path $modelIni) { Copy-Item $modelIni "emulator-evidence/RedmiWatch4-vela.ini.txt" }
+          foreach ($cfg in @("AVD.conf","config.ini","emu-launch-params.txt","hardware-qemu.ini","read-snapshot.txt")) {
+            $candidate = Join-Path $vvdDir $cfg
+            if (Test-Path $candidate) { Copy-Item $candidate ("emulator-evidence/RedmiWatch4-" + $cfg + ".txt") }
+          }
           $emulatorLog = Join-Path $root "MiWatchEmulator\log.txt"
           if (Test-Path $emulatorLog) { Copy-Item $emulatorLog "emulator-evidence/emulator-log-before-launch.txt" }
 
           "ADB_PATH=$($adb.FullName)" | Add-Content $env:GITHUB_ENV
           "EMULATOR_ROOT=$root" | Add-Content $env:GITHUB_ENV
           "EMULATOR_LAUNCH_SCRIPT=$watchScript" | Add-Content $env:GITHUB_ENV
+          "EMULATOR_MODEL_INI=$modelIni" | Add-Content $env:GITHUB_ENV
+          "EMULATOR_VVD_DIR=$vvdDir" | Add-Content $env:GITHUB_ENV
           Write-Host "ADB: $($adb.FullName)"
           Write-Host "Redmi Watch 4 launch script: $watchScript"
           Write-Host "Emulator executable candidates:"
@@ -64,9 +73,36 @@ jobs:
         run: |
           $ErrorActionPreference = "Stop"
           $launcherDir = Split-Path -Parent $env:EMULATOR_LAUNCH_SCRIPT
-          $process = Start-Process -FilePath $env:ComSpec -ArgumentList @("/c", "`"$env:EMULATOR_LAUNCH_SCRIPT`"") -WorkingDirectory $launcherDir -PassThru
+          $profileHome = Join-Path $env:USERPROFILE ".vela"
+          $vvdHome = Join-Path $profileHome "vvd"
+          $androidAvdHome = Join-Path $env:USERPROFILE ".android\avd"
+          New-Item -ItemType Directory -Force -Path $profileHome, $vvdHome, $androidAvdHome | Out-Null
+          if (Test-Path $env:EMULATOR_MODEL_INI) {
+            Copy-Item $env:EMULATOR_MODEL_INI (Join-Path $profileHome "RedmiWatch4.ini") -Force
+            Copy-Item $env:EMULATOR_MODEL_INI (Join-Path $vvdHome "RedmiWatch4.ini") -Force
+            Copy-Item $env:EMULATOR_MODEL_INI (Join-Path $androidAvdHome "RedmiWatch4.ini") -Force
+          }
+          $profileHome, $vvdHome, $androidAvdHome | Set-Content "emulator-evidence/profile-paths.txt"
+          $emuExe = Join-Path $launcherDir "emulator\emulator.exe"
+          & $emuExe -version 2>&1 | Out-File "emulator-evidence/emulator-version.txt"
+          & $emuExe -list-avds 2>&1 | Out-File "emulator-evidence/emulator-list-avds.txt"
+          & $emuExe -list-vvds 2>&1 | Out-File "emulator-evidence/emulator-list-vvds.txt"
+
+          # Apply the launch workaround reported in upstream issue #4:
+          # keep ANDROID_AVD_HOME unset and install the model INI in the Vela/AVD lookup locations.
+          $customScript = Join-Path $launcherDir "run_emu_RedmiWatch4-ci.cmd"
+          @"
+          @echo off
+          set model=RedmiWatch4
+          set ANDROID_AVD_HOME=
+          set ANDROID_EMULATOR_HOME=$launcherDir
+          "$emuExe" -vela -avd %model% -show-kernel -network-user-mode-options hostfwd=tcp:127.0.0.1:2512-10.0.2.15:101 -qemu -device virtio-snd,bus=virtio-mmio-bus.2 -allow-host-audio -semihosting
+          "@ | Set-Content -Encoding ascii $customScript
+          Copy-Item $customScript "emulator-evidence/run_emu_RedmiWatch4-ci.cmd.txt"
+          $startedAt = Get-Date
+          $process = Start-Process -FilePath $env:ComSpec -ArgumentList @("/c", "`"$customScript`"") -WorkingDirectory $launcherDir -PassThru -RedirectStandardOutput "emulator-evidence/emulator-stdout.txt" -RedirectStandardError "emulator-evidence/emulator-stderr.txt"
           "launcher_pid=$($process.Id)" | Set-Content "emulator-evidence/launch.txt"
-          "launcher_script=$env:EMULATOR_LAUNCH_SCRIPT" | Add-Content "emulator-evidence/launch.txt"
+          "launcher_script=$customScript" | Add-Content "emulator-evidence/launch.txt"
 
           & $env:ADB_PATH start-server
           $deadline = (Get-Date).AddMinutes(5)
@@ -82,7 +118,14 @@ jobs:
           } while ((Get-Date) -lt $deadline)
 
           if ($deviceOutput -notmatch "(?m)^\S+\s+device\b") {
-            throw "No online emulator appeared in ADB within three minutes. See ADB and file inventory evidence."
+            "process_exit_code=$($process.ExitCode)" | Add-Content "emulator-evidence/launch.txt"
+            try {
+              Get-WinEvent -FilterHashtable @{ LogName="Application"; StartTime=$startedAt } -ErrorAction Stop |
+                Where-Object { $_.ProviderName -match "Application Error|Windows Error Reporting" -or $_.Message -match "emulator.exe" } |
+                Select-Object -First 20 TimeCreated, ProviderName, Id, LevelDisplayName, Message |
+                Format-List | Out-String | Set-Content "emulator-evidence/windows-emulator-crash-events.txt"
+            } catch { $_ | Out-String | Set-Content "emulator-evidence/windows-emulator-crash-events.txt" }
+            throw "No online emulator appeared in ADB. Emulator stdout/stderr and Windows crash events were captured."
           }
 
           function Save-Probe([string]$Name, [string[]]$CommandArgs) {
@@ -137,8 +180,15 @@ jobs:
           import os, re
           root = os.environ.get("EMULATOR_ROOT", "emulator")
           out = "emulator-evidence/native-symbol-scan.txt"
-          terms = [b"@system.", b"@service.", b"a2dp", b"bluelet", b"createBond", b"startDiscovery", b"avdtp", b"sbc"]
-          names = re.compile(r"(nuttx|vela.*ap|ap.*bin|firmware|\.bin$|\.elf$)", re.I)
+          terms = [
+              b"@app-module/system.bluetooth", b"@system.bluetooth", b"system.bluetooth",
+              b"a2dpsource", b"a2dpsink", b"bt_a2dp_source", b"a2dp_source",
+              b"createBond", b"removeBond", b"getPairedDevices", b"getBondedDevices",
+              b"startDiscovery", b"stopDiscovery", b"connectDevice", b"pairDevice",
+              b"isBonded", b"setDeviceType", b"bluetooth", b"headset", b"earphone",
+              b"avdtp", b"bluelet", b"sbc"
+          ]
+          names = re.compile(r"(nuttx|vela.*ap|ap.*bin|firmware|\.bin$|\.elf$|\.rpk$)", re.I)
           def printable_context(data, pos, radius=90):
               chunk = data[max(0, pos-radius):pos+radius]
               return re.sub(r"[^\x20-\x7e]", ".", chunk.decode("latin1", "replace"))
