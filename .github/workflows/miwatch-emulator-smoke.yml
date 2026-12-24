@@ -208,33 +208,55 @@ jobs:
               $_ | Out-String | Set-Content -Path ("emulator-evidence/" + $Name + ".txt")
             }
           }
+
+          # NuttX NSH: one path per ls invocation, no GNU-only flags.
           Save-Probe "system-uname" @("shell", "uname", "-a")
-          Save-Probe "root-filesystem" @("shell", "ls", "-la", "/")
-          Save-Probe "system-directory" @("shell", "ls", "-la", "/system")
-          Save-Probe "data-directory" @("shell", "ls", "-la", "/data")
-          Save-Probe "data-app-list" @("shell", "ls", "-la", "/data/app")
-          Save-Probe "system-app-list" @("shell", "ls", "-la", "/system/app")
-          Save-Probe "device-nodes" @("shell", "ls", "-la", "/dev")
-          Save-Probe "etc-directory" @("shell", "ls", "-la", "/etc")
-          Save-Probe "etc-init" @("shell", "ls", "-la", "/etc/init.d")
-          Save-Probe "audio-policy" @("shell", "ls", "-la", "/etc/audio_policy*")
+          Save-Probe "root-filesystem" @("shell", "ls", "/")
+          Save-Probe "etc-directory" @("shell", "ls", "/etc")
+          Save-Probe "etc-media-directory" @("shell", "ls", "/etc/media")
+          Save-Probe "device-nodes" @("shell", "ls", "/dev")
+          Save-Probe "quickapp-directory" @("shell", "ls", "/quickapp")
+          Save-Probe "resource-app-directory" @("shell", "ls", "/resource/app")
+          Save-Probe "resource-system-directory" @("shell", "ls", "/resource/system")
+          Save-Probe "data-directory" @("shell", "ls", "/data")
           Save-Probe "process-list" @("shell", "ps")
           Save-Probe "mounts" @("shell", "mount")
           Save-Probe "disk-free" @("shell", "df")
-          Save-Probe "proc-fs-mount" @("shell", "cat", "/proc/fs/mount")
-          Save-Probe "rpk-and-manifest-paths" @("shell", "find", "/", "-name", "*.rpk", "-o", "-name", "manifest.json")
-          Save-Probe "candidate-app-directories" @("shell", "ls", "-la", "/data/app", "/system/app", "/res/app", "/vendor/app", "/app")
-          Save-Probe "music-settings-paths" @("shell", "find", "/", "-iname", "*music*")
-          Save-Probe "bluetooth-paths" @("shell", "find", "/", "-iname", "*bluetooth*")
-          Save-Probe "device-and-etc-listings" @("shell", "ls", "-la", "/dev", "/etc")
-          Save-Probe "config-and-boot-file-paths" @("shell", "find", "/etc", "/system", "/vendor", "/res", "-maxdepth", "3")
-          Save-Probe "audio-policy-paths" @("shell", "find", "/", "-iname", "*audio*policy*")
-          Save-Probe "bluetooth-and-rpmsg-device-nodes" @("shell", "ls", "-la", "/dev/blue*", "/dev/rpmsg*")
-          Save-Probe "init-and-rcs-paths" @("shell", "find", "/", "-iname", "rcS", "-o", "-path", "*/init.d/*")
-          if (Test-Path (Join-Path $launcherDir "log.txt")) {
-            Copy-Item (Join-Path $launcherDir "log.txt") "emulator-evidence/emulator-log-after-launch.txt"
+          Save-Probe "audio-policy-etc" @("shell", "cat", "/etc/audio_policy.conf")
+          Save-Probe "audio-policy-system" @("shell", "cat", "/system/etc/audio_policy.conf")
+          Save-Probe "bluetooth-processes" @("shell", "ps")
+
+          # Try pulling the mounted production-app roots directly over ADB sync.
+          # Keep each pull independent so one inaccessible path does not hide others.
+          New-Item -ItemType Directory -Force -Path "emulator-evidence/pulled-apps" | Out-Null
+          foreach ($remote in @("/quickapp", "/resource/app", "/resource/system")) {
+            $safe = $remote.TrimStart('/').Replace('/', '-')
+            $dest = Join-Path "emulator-evidence/pulled-apps" $safe
+            New-Item -ItemType Directory -Force -Path $dest | Out-Null
+            $pullLog = "emulator-evidence/pulled-apps/" + $safe + "-adb-pull.txt"
+            try {
+              & $env:ADB_PATH pull $remote $dest 2>&1 | Out-String | Set-Content $pullLog
+            } catch {
+              $_ | Out-String | Set-Content $pullLog
+            }
           }
-          Write-Host "ADB sees an online Xiaomi watch emulator; NuttX filesystem probes are saved as artifacts."
+
+          # Inventory anything retrieved and search text-like JS/UX/JSON bundles
+          # for the production Bluetooth API call sites.
+          $pulledFiles = Get-ChildItem "emulator-evidence/pulled-apps" -Recurse -File -ErrorAction SilentlyContinue
+          $pulledFiles | Select-Object FullName, Length | Format-Table -AutoSize | Out-String |
+            Set-Content "emulator-evidence/pulled-apps-inventory.txt"
+          $patterns = @("connectProfiles", "disconnectProfiles", "system.bluetooth",
+                        "a2dpsource", "A2DP-Src", "A2DP Source", "earphone", "headset")
+          $matches = foreach ($file in $pulledFiles) {
+            if ($file.Length -gt 20MB) { continue }
+            try {
+              Select-String -LiteralPath $file.FullName -Pattern $patterns -SimpleMatch -Context 3,5 -ErrorAction SilentlyContinue
+            } catch {}
+          }
+          $matches | Out-String -Width 300 | Set-Content "emulator-evidence/pulled-apps-bluetooth-js-scan.txt"
+
+          Write-Host "ADB sees an online NuttX emulator; NSH probes and attempted app pulls are saved as artifacts."
 
       - name: Set up Python for firmware symbol scan
         if: always()
