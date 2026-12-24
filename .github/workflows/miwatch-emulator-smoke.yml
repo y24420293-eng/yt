@@ -150,25 +150,30 @@ jobs:
           & $emuExe -list-vvds 2>&1 | Out-File "emulator-evidence/emulator-list-vvds.txt"
 
           $startedAt = Get-Date
-          $args = @(
+          $emuArgs = @(
             "-vela", "-avd", "RedmiWatch4",
+            "-sysdir", $systemImageDir,
             "-no-window", "-no-audio", "-gpu", "swiftshader_indirect",
             "-show-kernel",
             "-network-user-mode-options", "hostfwd=tcp:127.0.0.1:2512-10.0.2.15:101",
             "-qemu", "-device", "virtio-snd,bus=virtio-mmio-bus.2",
             "-allow-host-audio", "-semihosting"
           )
-          # Explicitly set the complete environment in cmd.exe for the Vela child.
-          $quotedArgs = ($args | ForEach-Object { '"' + ($_ -replace '"','\\"') + '"' }) -join ' '
-          $envPrefix = 'set "ANDROID_AVD_HOME=' + $avdHome + '" && ' +
-                       'set "ANDROID_SDK_ROOT=' + $launcherDir + '" && ' +
-                       'set "ANDROID_HOME=' + $launcherDir + '" && ' +
-                       'set "ANDROID_EMULATOR_HOME=' + $launcherDir + '" && ' +
-                       'set "ANDROID_SDK_HOME=' + $launcherDir + '" && '
-          $cmdLine = $envPrefix + '"' + $emuExe + '" ' + $quotedArgs
-          $process = Start-Process -FilePath "$env:WINDIR\System32\cmd.exe" -ArgumentList @("/d", "/s", "/c", ('"' + $cmdLine + '"')) -WorkingDirectory $launcherDir -PassThru -RedirectStandardOutput "emulator-evidence/emulator-stdout.txt" -RedirectStandardError "emulator-evidence/emulator-stderr.txt"
-          "emulator_pid=$($process.Id)" | Set-Content "emulator-evidence/launch.txt"
-          "command=$emuExe $($args -join ' ')" | Add-Content "emulator-evidence/launch.txt"
+
+          # Launch emulator.exe directly. PowerShell passes its process environment
+          # to the child; avoid cmd.exe /s /c quoting, which previously yielded an
+          # empty SDK-root diagnostic inside the Vela emulator.
+          @(
+            "ANDROID_AVD_HOME=$env:ANDROID_AVD_HOME"
+            "ANDROID_SDK_ROOT=$env:ANDROID_SDK_ROOT"
+            "ANDROID_HOME=$env:ANDROID_HOME"
+            "ANDROID_EMULATOR_HOME=$env:ANDROID_EMULATOR_HOME"
+            "ANDROID_SDK_HOME=$env:ANDROID_SDK_HOME"
+            "EMU_SYS_DIR=$systemImageDir"
+          ) | Set-Content "emulator-evidence/launch-environment.txt"
+          "command=$emuExe $($emuArgs -join ' ')" | Set-Content "emulator-evidence/launch.txt"
+          $process = Start-Process -FilePath $emuExe -ArgumentList $emuArgs -WorkingDirectory $launcherDir -PassThru -RedirectStandardOutput "emulator-evidence/emulator-stdout.txt" -RedirectStandardError "emulator-evidence/emulator-stderr.txt"
+          "emulator_pid=$($process.Id)" | Add-Content "emulator-evidence/launch.txt"
 
           & $env:ADB_PATH start-server
           $deadline = (Get-Date).AddMinutes(8)
@@ -254,7 +259,12 @@ jobs:
               b"startDiscovery", b"stopDiscovery", b"connectProfiles", b"disconnectProfiles",
               b"connectDevice", b"pairDevice", b"getDeviceClass", b"getConnectState",
               b"isBonded", b"setDeviceType", b"bluetooth", b"headset", b"earphone",
-              b"avdtp", b"bluelet", b"sbc"
+              b"avdtp", b"bluelet", b"sbc",
+              b"BT_PROFILE_A2DP_SOURCE", b"BT_PROFILE_A2DP_SINK",
+              b"BT_PROFILE_HFP_HF", b"BT_PROFILE_HFP_AG",
+              b"BT_PROFILE_AVRCP", b"A2DP_SOURCE", b"A2DP_SINK",
+              b"PROFILE_A2DP_SOURCE", b"PROFILE_A2DP_SINK",
+              b"misProfilesVal", b"misProfilesType", b"connectProfiles"
           ]
           names = re.compile(r"(nuttx|vela.*ap|ap.*bin|firmware|vela_data\.bin|vela_system\.bin|\.bin$|\.elf$|\.rpk$)", re.I)
           def printable(data):
@@ -295,6 +305,28 @@ jobs:
                           start, end = max(0, center-8192), min(len(data), center+8192)
                           log.write(f"\n===== JS WINDOW {label} {path} [0x{start:x}:0x{end:x}] =====\n")
                           log.write(printable(data[start:end]) + "\n")
+                  if low == "vela_data.bin":
+                      # Locate QA helper definitions and nearby callers/UI labels.
+                      for needle in (b"misProfilesVal", b"misProfilesType", b"misConnectEmpty", b"connectProfiles"):
+                          start = 0
+                          while True:
+                              pos = data.find(needle, start)
+                              if pos < 0: break
+                              log.write(f"\\n===== QA JS CONTEXT {needle.decode()} {path} 0x{pos:x} =====\\n{context(data,pos,2200)}\\n")
+                              start = pos + 1
+                  if low in ("nuttx", "vela_system.bin", "vela_data.bin"):
+                      # Names are leads only; the numeric enum mapping requires
+                      # code/reference evidence, not merely matching strings.
+                      for needle in (b"BT_PROFILE_A2DP_SOURCE", b"BT_PROFILE_A2DP_SINK",
+                                     b"BT_PROFILE_HFP_HF", b"BT_PROFILE_HFP_AG",
+                                     b"BT_PROFILE_AVRCP", b"A2DP_SOURCE", b"A2DP_SINK",
+                                     b"PROFILE_A2DP_SOURCE", b"PROFILE_A2DP_SINK"):
+                          start = 0
+                          while True:
+                              pos = data.find(needle, start)
+                              if pos < 0: break
+                              log.write(f"\\n===== PROFILE ENUM STRING {needle.decode()} {path} 0x{pos:x} =====\\n{context(data,pos,1400)}\\n")
+                              start = pos + 1
                   if low in ("vela_data.bin", "vela_system.bin"):
                       for needle in (b"connectProfiles", b"disconnectProfiles", b"getBondedDevices", b"getDeviceClass", b"system.bluetooth"):
                           start = 0
