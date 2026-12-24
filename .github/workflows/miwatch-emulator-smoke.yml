@@ -4,6 +4,7 @@ on:
   workflow_dispatch:
   push:
     branches:
+      - main
       - claude-watch
     paths:
       - .github/workflows/miwatch-emulator-smoke.yml
@@ -86,11 +87,31 @@ jobs:
             throw "No online emulator appeared in ADB within three minutes. See ADB and file inventory evidence."
           }
 
-          & $env:ADB_PATH shell uname -a 2>&1 |
-            Set-Content "emulator-evidence/system-uname.txt"
-          & $env:ADB_PATH shell ls /data/app 2>&1 |
-            Set-Content "emulator-evidence/data-app-list.txt"
-          Write-Host "ADB sees an online Xiaomi watch emulator."
+          function Save-Probe([string]$Name, [string[]]$Args) {
+            Write-Host "=== $Name ==="
+            try {
+              & $env:ADB_PATH @Args 2>&1 | Out-String |
+                Set-Content -Path ("emulator-evidence/" + $Name + ".txt")
+            } catch {
+              $_ | Out-String | Set-Content -Path ("emulator-evidence/" + $Name + ".txt")
+            }
+          }
+          Save-Probe "system-uname" @("shell", "uname", "-a")
+          Save-Probe "root-filesystem" @("shell", "ls", "-la", "/")
+          Save-Probe "system-directory" @("shell", "ls", "-la", "/system")
+          Save-Probe "data-directory" @("shell", "ls", "-la", "/data")
+          Save-Probe "data-app-list" @("shell", "ls", "-la", "/data/app")
+          Save-Probe "system-app-list" @("shell", "ls", "-la", "/system/app")
+          Save-Probe "device-nodes" @("shell", "ls", "-la", "/dev")
+          Save-Probe "etc-directory" @("shell", "ls", "-la", "/etc")
+          Save-Probe "etc-init" @("shell", "ls", "-la", "/etc/init.d")
+          Save-Probe "audio-policy" @("shell", "ls", "-la", "/etc/audio_policy*")
+          Save-Probe "process-list" @("shell", "ps")
+          Save-Probe "mounts" @("shell", "mount")
+          Save-Probe "rpk-files" @("shell", "find", "/", "-name", "*.rpk")
+          Save-Probe "music-settings-paths" @("shell", "find", "/", "-iname", "*music*")
+          Save-Probe "bluetooth-paths" @("shell", "find", "/", "-iname", "*bluetooth*")
+          Write-Host "ADB sees an online Xiaomi watch emulator; probe outputs are saved as artifacts."
 
       - name: Capture emulator framebuffer
         if: always()
