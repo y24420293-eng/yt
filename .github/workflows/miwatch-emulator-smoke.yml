@@ -108,10 +108,66 @@ jobs:
           Save-Probe "audio-policy" @("shell", "ls", "-la", "/etc/audio_policy*")
           Save-Probe "process-list" @("shell", "ps")
           Save-Probe "mounts" @("shell", "mount")
-          Save-Probe "rpk-files" @("shell", "find", "/", "-name", "*.rpk")
+          Save-Probe "mounts" @("shell", "mount")
+          Save-Probe "disk-free" @("shell", "df")
+          Save-Probe "proc-fs-mount" @("shell", "cat", "/proc/fs/mount")
+          Save-Probe "rpk-and-manifest-paths" @("shell", "find", "/", "-name", "*.rpk", "-o", "-name", "manifest.json")
+          Save-Probe "candidate-app-directories" @("shell", "ls", "-la", "/data/app", "/system/app", "/res/app", "/vendor/app", "/app")
           Save-Probe "music-settings-paths" @("shell", "find", "/", "-iname", "*music*")
           Save-Probe "bluetooth-paths" @("shell", "find", "/", "-iname", "*bluetooth*")
-          Write-Host "ADB sees an online Xiaomi watch emulator; probe outputs are saved as artifacts."
+          Save-Probe "process-list" @("shell", "ps")
+          Save-Probe "device-and-etc-listings" @("shell", "ls", "-la", "/dev", "/etc")
+          Save-Probe "config-and-boot-file-paths" @("shell", "find", "/etc", "/system", "/vendor", "/res", "-maxdepth", "3")
+          Save-Probe "audio-policy-paths" @("shell", "find", "/", "-iname", "*audio*policy*")
+          Save-Probe "bluetooth-and-rpmsg-device-nodes" @("shell", "ls", "-la", "/dev/blue*", "/dev/rpmsg*")
+          Save-Probe "init-and-rcs-paths" @("shell", "find", "/", "-iname", "rcS", "-o", "-path", "*/init.d/*")
+          Write-Host "ADB sees an online Xiaomi watch emulator; NuttX filesystem probes are saved as artifacts."
+
+      - name: Scan emulator binaries for Vela modules and Bluetooth symbols
+        if: always()
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Continue"
+          @'
+          import os, re
+          root = os.environ.get("EMULATOR_ROOT", "emulator")
+          out = "emulator-evidence/native-symbol-scan.txt"
+          terms = [b"@system.", b"@service.", b"a2dp", b"bluelet", b"createBond", b"startDiscovery", b"avdtp", b"sbc"]
+          names = re.compile(r"(nuttx|vela.*ap|ap.*bin|firmware|\.bin$|\.elf$)", re.I)
+          def printable_context(data, pos, radius=90):
+              chunk = data[max(0, pos-radius):pos+radius]
+              return re.sub(r"[^\x20-\x7e]", ".", chunk.decode("latin1", "replace"))
+          with open(out, "w", encoding="utf-8") as log:
+              count = 0
+              for base, _, files in os.walk(root):
+                  for name in files:
+                      path = os.path.join(base, name)
+                      try:
+                          size = os.path.getsize(path)
+                          if size > 512*1024*1024 or not names.search(name): continue
+                          with open(path, "rb") as f: data = f.read()
+                      except (OSError, PermissionError): continue
+                      hits = []
+                      for term in terms:
+                          for label, needle in (("ASCII", term), ("UTF16LE", b"".join(bytes([b,0]) for b in term))):
+                              start = 0
+                              while True:
+                                  pos = data.find(needle, start)
+                                  if pos < 0: break
+                                  hits.append((pos, label, term.decode("ascii"), printable_context(data, pos)))
+                                  start = pos + 1
+                      if hits:
+                          count += 1
+                          log.write(f"FILE {path} ({size} bytes)\n")
+                          for pos, enc, term, ctx in sorted(hits)[:300]:
+                              log.write(f"  0x{pos:x} {enc} {term}: {ctx}\n")
+              log.write(f"\nScanned candidate binaries with hits: {count}\n")
+          '@ | Set-Content -Path "scan-emulator-binaries.py"
+          if (Test-Path $env:EMULATOR_ROOT) {
+            python scan-emulator-binaries.py
+          } else {
+            "Emulator extraction unavailable; host binary scan skipped." | Set-Content "emulator-evidence/native-symbol-scan.txt"
+          }
 
       - name: Capture emulator framebuffer
         if: always()
