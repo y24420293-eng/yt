@@ -43,35 +43,33 @@ jobs:
             throw "The release archive did not contain adb.exe. See file-inventory.txt."
           }
 
-          $launchers = @($files | Where-Object {
-            $_.Extension -ieq ".exe" -and
-            $_.Name -match "(?i)emulator|watch" -and
-            $_.Name -notmatch "(?i)^adb"
-          } | Sort-Object @{Expression={ if ($_.Name -match "(?i)emulator") { 0 } else { 1 } }}, Name)
-
-          if ($launchers.Count -eq 0) {
-            throw "No obvious emulator/watch launcher executable was found. See file-inventory.txt."
+          $watchScript = Join-Path $root "MiWatchEmulator\run_emu_RedmiWatch4.cmd"
+          if (-not (Test-Path $watchScript)) {
+            throw "Redmi Watch 4 launch script was not found: $watchScript"
           }
+          Copy-Item $watchScript "emulator-evidence/run_emu_RedmiWatch4.cmd.txt"
+          $emulatorLog = Join-Path $root "MiWatchEmulator\log.txt"
+          if (Test-Path $emulatorLog) { Copy-Item $emulatorLog "emulator-evidence/emulator-log-before-launch.txt" }
 
           "ADB_PATH=$($adb.FullName)" | Add-Content $env:GITHUB_ENV
           "EMULATOR_ROOT=$root" | Add-Content $env:GITHUB_ENV
-          "EMULATOR_LAUNCHER=$($launchers[0].FullName)" | Add-Content $env:GITHUB_ENV
+          "EMULATOR_LAUNCH_SCRIPT=$watchScript" | Add-Content $env:GITHUB_ENV
           Write-Host "ADB: $($adb.FullName)"
-          Write-Host "Launcher candidate: $($launchers[0].FullName)"
-          Write-Host "Other executable candidates:"
-          $launchers | Select-Object -ExpandProperty FullName
+          Write-Host "Redmi Watch 4 launch script: $watchScript"
+          Write-Host "Emulator executable candidates:"
+          $files | Where-Object { $_.Name -ieq "emulator.exe" -or $_.Name -ieq "emulator-check.exe" } | Select-Object -ExpandProperty FullName
 
       - name: Launch emulator and verify ADB
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
-          $launcherDir = Split-Path -Parent $env:EMULATOR_LAUNCHER
-          $process = Start-Process -FilePath $env:EMULATOR_LAUNCHER -WorkingDirectory $launcherDir -PassThru
+          $launcherDir = Split-Path -Parent $env:EMULATOR_LAUNCH_SCRIPT
+          $process = Start-Process -FilePath $env:ComSpec -ArgumentList @("/c", "`"$env:EMULATOR_LAUNCH_SCRIPT`"") -WorkingDirectory $launcherDir -PassThru
           "launcher_pid=$($process.Id)" | Set-Content "emulator-evidence/launch.txt"
-          "launcher=$env:EMULATOR_LAUNCHER" | Add-Content "emulator-evidence/launch.txt"
+          "launcher_script=$env:EMULATOR_LAUNCH_SCRIPT" | Add-Content "emulator-evidence/launch.txt"
 
           & $env:ADB_PATH start-server
-          $deadline = (Get-Date).AddMinutes(3)
+          $deadline = (Get-Date).AddMinutes(5)
           $deviceOutput = ""
           do {
             Start-Sleep -Seconds 5
@@ -79,7 +77,7 @@ jobs:
             $deviceOutput | Set-Content "emulator-evidence/adb-devices.txt"
             if ($deviceOutput -match "(?m)^\S+\s+device\b") { break }
             if ($process.HasExited) {
-              throw "Emulator launcher exited with code $($process.ExitCode) before ADB became available."
+              "launch_script_exit_code=$($process.ExitCode); continuing to wait because the script may spawn emulator.exe detached." | Add-Content "emulator-evidence/launch.txt"
             }
           } while ((Get-Date) -lt $deadline)
 
@@ -87,10 +85,10 @@ jobs:
             throw "No online emulator appeared in ADB within three minutes. See ADB and file inventory evidence."
           }
 
-          function Save-Probe([string]$Name, [string[]]$Args) {
+          function Save-Probe([string]$Name, [string[]]$CommandArgs) {
             Write-Host "=== $Name ==="
             try {
-              & $env:ADB_PATH @Args 2>&1 | Out-String |
+              & $env:ADB_PATH @CommandArgs 2>&1 | Out-String |
                 Set-Content -Path ("emulator-evidence/" + $Name + ".txt")
             } catch {
               $_ | Out-String | Set-Content -Path ("emulator-evidence/" + $Name + ".txt")
@@ -108,20 +106,27 @@ jobs:
           Save-Probe "audio-policy" @("shell", "ls", "-la", "/etc/audio_policy*")
           Save-Probe "process-list" @("shell", "ps")
           Save-Probe "mounts" @("shell", "mount")
-          Save-Probe "mounts" @("shell", "mount")
           Save-Probe "disk-free" @("shell", "df")
           Save-Probe "proc-fs-mount" @("shell", "cat", "/proc/fs/mount")
           Save-Probe "rpk-and-manifest-paths" @("shell", "find", "/", "-name", "*.rpk", "-o", "-name", "manifest.json")
           Save-Probe "candidate-app-directories" @("shell", "ls", "-la", "/data/app", "/system/app", "/res/app", "/vendor/app", "/app")
           Save-Probe "music-settings-paths" @("shell", "find", "/", "-iname", "*music*")
           Save-Probe "bluetooth-paths" @("shell", "find", "/", "-iname", "*bluetooth*")
-          Save-Probe "process-list" @("shell", "ps")
           Save-Probe "device-and-etc-listings" @("shell", "ls", "-la", "/dev", "/etc")
           Save-Probe "config-and-boot-file-paths" @("shell", "find", "/etc", "/system", "/vendor", "/res", "-maxdepth", "3")
           Save-Probe "audio-policy-paths" @("shell", "find", "/", "-iname", "*audio*policy*")
           Save-Probe "bluetooth-and-rpmsg-device-nodes" @("shell", "ls", "-la", "/dev/blue*", "/dev/rpmsg*")
           Save-Probe "init-and-rcs-paths" @("shell", "find", "/", "-iname", "rcS", "-o", "-path", "*/init.d/*")
+          if (Test-Path (Join-Path $env:EMULATOR_ROOT "MiWatchEmulator\log.txt")) {
+            Copy-Item (Join-Path $env:EMULATOR_ROOT "MiWatchEmulator\log.txt") "emulator-evidence/emulator-log-after-launch.txt"
+          }
           Write-Host "ADB sees an online Xiaomi watch emulator; NuttX filesystem probes are saved as artifacts."
+
+      - name: Set up Python for firmware symbol scan
+        if: always()
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.x"
 
       - name: Scan emulator binaries for Vela modules and Bluetooth symbols
         if: always()
