@@ -365,6 +365,82 @@ jobs:
             "Emulator extraction unavailable; host binary scan skipped." | Set-Content "emulator-evidence/native-symbol-scan.txt"
           }
 
+      - name: Preserve raw Vela binaries and inspect QEMU Bluetooth devices
+        if: always()
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Continue"
+          $launcherDir = if ($env:EMULATOR_LAUNCH_SCRIPT) { Split-Path -Parent $env:EMULATOR_LAUNCH_SCRIPT } else { "" }
+          $systemImageDir = if ($launcherDir) { Join-Path $launcherDir "system-images\\vela-release-4.0" } else { "" }
+          New-Item -ItemType Directory -Force -Path "emulator-evidence/raw-images" | Out-Null
+
+          # Preserve the executable and JS/system containers for offline analysis.
+          $pythonScript = @'
+          import gzip, hashlib, json, os
+          from pathlib import Path
+
+          root = Path(os.environ.get("SYSTEM_IMAGE_DIR", ""))
+          out = Path("emulator-evidence/raw-images")
+          out.mkdir(parents=True, exist_ok=True)
+          names = ["nuttx", "vela_data.bin", "vela_system.bin"]
+          manifest = []
+          for name in names:
+              src = root / name
+              if not src.is_file():
+                  manifest.append({"file": name, "status": "missing"})
+                  continue
+              digest = hashlib.sha256()
+              target = out / (name + ".gz")
+              size = 0
+              with src.open("rb") as inp, gzip.open(target, "wb", compresslevel=9) as dst:
+                  while True:
+                      chunk = inp.read(1024 * 1024)
+                      if not chunk:
+                          break
+                      size += len(chunk)
+                      digest.update(chunk)
+                      dst.write(chunk)
+              with src.open("rb") as inp:
+                  header = inp.read(64)
+              manifest.append({
+                  "file": name, "status": "compressed",
+                  "original_size": size, "compressed_size": target.stat().st_size,
+                  "sha256": digest.hexdigest(), "first_64_bytes_hex": header.hex()
+              })
+              print(f"{name}: {size} -> {target.stat().st_size} bytes; sha256={digest.hexdigest()}")
+          (out / "manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
+          '@
+          Set-Content -Path "emulator-evidence/compress-raw-images.py" -Value $pythonScript
+          $env:SYSTEM_IMAGE_DIR = $systemImageDir
+          if ($systemImageDir -and (Test-Path -LiteralPath $systemImageDir)) {
+            python "emulator-evidence/compress-raw-images.py" 2>&1 |
+              Tee-Object -FilePath "emulator-evidence/raw-images/compression-log.txt"
+          } else {
+            "System image directory unavailable; raw binary preservation skipped." |
+              Set-Content "emulator-evidence/raw-images/compression-log.txt"
+          }
+
+          # Capture supported emulator/QEMU help output without changing the boot configuration.
+          $emuExe = if ($launcherDir) { Join-Path $launcherDir "emulator\\emulator.exe" } else { "" }
+          if ($emuExe -and (Test-Path -LiteralPath $emuExe)) {
+            foreach ($argSet in @(
+              @("-help"),
+              @("-help-qemu"),
+              @("-qemu", "-device", "help")
+            )) {
+              $label = ($argSet -join "_").Replace("-", "").Replace(" ", "_")
+              try {
+                & $emuExe @argSet 2>&1 | Out-String -Width 240 |
+                  Set-Content ("emulator-evidence/qemu-" + $label + ".txt")
+              } catch {
+                $_ | Out-String | Set-Content ("emulator-evidence/qemu-" + $label + ".txt")
+              }
+            }
+          } else {
+            "emulator.exe unavailable; QEMU help probe skipped." |
+              Set-Content "emulator-evidence/qemu-help-skipped.txt"
+          }
+
       - name: Capture emulator framebuffer
         if: always()
         shell: pwsh
