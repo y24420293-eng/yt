@@ -68,44 +68,91 @@ jobs:
           Write-Host "Emulator executable candidates:"
           $files | Where-Object { $_.Name -ieq "emulator.exe" -or $_.Name -ieq "emulator-check.exe" } | Select-Object -ExpandProperty FullName
 
-      - name: Launch emulator and verify ADB
+      - name: Normalize VVD and SDK paths, launch emulator, verify ADB
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
           $launcherDir = Split-Path -Parent $env:EMULATOR_LAUNCH_SCRIPT
-          $profileHome = Join-Path $env:USERPROFILE ".vela"
-          $vvdHome = Join-Path $profileHome "vvd"
-          $androidAvdHome = Join-Path $env:USERPROFILE ".android\avd"
-          New-Item -ItemType Directory -Force -Path $profileHome, $vvdHome, $androidAvdHome | Out-Null
-          if (Test-Path $env:EMULATOR_MODEL_INI) {
-            Copy-Item $env:EMULATOR_MODEL_INI (Join-Path $profileHome "RedmiWatch4.ini") -Force
-            Copy-Item $env:EMULATOR_MODEL_INI (Join-Path $vvdHome "RedmiWatch4.ini") -Force
-            Copy-Item $env:EMULATOR_MODEL_INI (Join-Path $androidAvdHome "RedmiWatch4.ini") -Force
-          }
-          $profileHome, $vvdHome, $androidAvdHome | Set-Content "emulator-evidence/profile-paths.txt"
+          $vvdDir = Join-Path $launcherDir "avd\RedmiWatch4.vvd"
+          $systemImageDir = Join-Path $launcherDir "system-images\vela-release-4.0"
           $emuExe = Join-Path $launcherDir "emulator\emulator.exe"
+
+          # Validate the real archive layout before changing any paths.
+          foreach ($required in @(
+            (Join-Path $vvdDir "config.ini"),
+            (Join-Path $vvdDir "vela_data.bin"),
+            (Join-Path $systemImageDir "nuttx"),
+            (Join-Path $systemImageDir "vela_system.bin")
+          )) {
+            if (-not (Test-Path -LiteralPath $required)) {
+              throw "Required VVD/system image file is missing: $required"
+            }
+          }
+
+          # This release uses image.sysdir.2 (not image.sysdir.1).
+          # Make the AVD root contain both RedmiWatch4.ini and RedmiWatch4.vvd.
+          $avdHome = Join-Path $launcherDir "avd"
+          $modelIni = Join-Path $launcherDir ".vela\RedmiWatch4.ini"
+          if (-not (Test-Path -LiteralPath $modelIni)) {
+            throw "Model INI missing: $modelIni"
+          }
+          $normalizedIni = Join-Path $avdHome "RedmiWatch4.ini"
+          @(
+            "path=$vvdDir"
+            "path.rel=RedmiWatch4.vvd"
+          ) | Set-Content -Encoding ascii $normalizedIni
+
+          # Fix stale cross-device metadata and make the image path relative to the real SDK root.
+          $configPath = Join-Path $vvdDir "config.ini"
+          $config = Get-Content -LiteralPath $configPath
+          $config = $config | Where-Object {
+            $_ -notmatch '^(AvdId|avd\.ini\.displayname|image\.sysdir\.\d+)\s*='
+          }
+          $config += @(
+            "AvdId=RedmiWatch4"
+            "avd.ini.displayname=Redmi Watch 4"
+            "image.sysdir.2=system-images/vela-release-4.0"
+          )
+          $config | Set-Content -Encoding ascii $configPath
+
+          # SDK root is the directory that actually contains system-images/.
+          $env:ANDROID_AVD_HOME = $avdHome
+          $env:ANDROID_SDK_ROOT = $launcherDir
+          $env:ANDROID_HOME = $launcherDir
+          $env:ANDROID_EMULATOR_HOME = $launcherDir
+          New-Item -ItemType Directory -Force -Path (Join-Path $launcherDir "platforms"), (Join-Path $launcherDir "platform-tools") | Out-Null
+
+          @(
+            "ANDROID_AVD_HOME=$env:ANDROID_AVD_HOME"
+            "ANDROID_SDK_ROOT=$env:ANDROID_SDK_ROOT"
+            "ANDROID_HOME=$env:ANDROID_HOME"
+            "ANDROID_EMULATOR_HOME=$env:ANDROID_EMULATOR_HOME"
+            "AVD_INI=$normalizedIni"
+            "AVD_CONFIG=$configPath"
+            "SYSTEM_IMAGE=$systemImageDir"
+          ) | Set-Content "emulator-evidence/normalized-paths.txt"
+          Copy-Item $normalizedIni "emulator-evidence/RedmiWatch4-normalized.ini.txt"
+          Copy-Item $configPath "emulator-evidence/RedmiWatch4-normalized-config.ini.txt"
+
           & $emuExe -version 2>&1 | Out-File "emulator-evidence/emulator-version.txt"
           & $emuExe -list-avds 2>&1 | Out-File "emulator-evidence/emulator-list-avds.txt"
           & $emuExe -list-vvds 2>&1 | Out-File "emulator-evidence/emulator-list-vvds.txt"
 
-          # Apply the launch workaround reported in upstream issue #4:
-          # keep ANDROID_AVD_HOME unset and install the model INI in the Vela/AVD lookup locations.
-          $customScript = Join-Path $launcherDir "run_emu_RedmiWatch4-ci.cmd"
-          @"
-          @echo off
-          set model=RedmiWatch4
-          set ANDROID_AVD_HOME=
-          set ANDROID_EMULATOR_HOME=$launcherDir
-          "$emuExe" -vela -avd %model% -show-kernel -network-user-mode-options hostfwd=tcp:127.0.0.1:2512-10.0.2.15:101 -qemu -device virtio-snd,bus=virtio-mmio-bus.2 -allow-host-audio -semihosting
-          "@ | Set-Content -Encoding ascii $customScript
-          Copy-Item $customScript "emulator-evidence/run_emu_RedmiWatch4-ci.cmd.txt"
           $startedAt = Get-Date
-          $process = Start-Process -FilePath $env:ComSpec -ArgumentList @("/c", "`"$customScript`"") -WorkingDirectory $launcherDir -PassThru -RedirectStandardOutput "emulator-evidence/emulator-stdout.txt" -RedirectStandardError "emulator-evidence/emulator-stderr.txt"
-          "launcher_pid=$($process.Id)" | Set-Content "emulator-evidence/launch.txt"
-          "launcher_script=$customScript" | Add-Content "emulator-evidence/launch.txt"
+          $args = @(
+            "-vela", "-avd", "RedmiWatch4",
+            "-no-window", "-no-audio", "-gpu", "swiftshader_indirect",
+            "-show-kernel",
+            "-network-user-mode-options", "hostfwd=tcp:127.0.0.1:2512-10.0.2.15:101",
+            "-qemu", "-device", "virtio-snd,bus=virtio-mmio-bus.2",
+            "-allow-host-audio", "-semihosting"
+          )
+          $process = Start-Process -FilePath $emuExe -ArgumentList $args -WorkingDirectory $launcherDir -PassThru -RedirectStandardOutput "emulator-evidence/emulator-stdout.txt" -RedirectStandardError "emulator-evidence/emulator-stderr.txt"
+          "emulator_pid=$($process.Id)" | Set-Content "emulator-evidence/launch.txt"
+          "command=$emuExe $($args -join ' ')" | Add-Content "emulator-evidence/launch.txt"
 
           & $env:ADB_PATH start-server
-          $deadline = (Get-Date).AddMinutes(5)
+          $deadline = (Get-Date).AddMinutes(8)
           $deviceOutput = ""
           do {
             Start-Sleep -Seconds 5
@@ -113,19 +160,19 @@ jobs:
             $deviceOutput | Set-Content "emulator-evidence/adb-devices.txt"
             if ($deviceOutput -match "(?m)^\S+\s+device\b") { break }
             if ($process.HasExited) {
-              "launch_script_exit_code=$($process.ExitCode); continuing to wait because the script may spawn emulator.exe detached." | Add-Content "emulator-evidence/launch.txt"
+              "emulator_exit_code=$($process.ExitCode)" | Add-Content "emulator-evidence/launch.txt"
+              break
             }
           } while ((Get-Date) -lt $deadline)
 
           if ($deviceOutput -notmatch "(?m)^\S+\s+device\b") {
-            "process_exit_code=$($process.ExitCode)" | Add-Content "emulator-evidence/launch.txt"
             try {
               Get-WinEvent -FilterHashtable @{ LogName="Application"; StartTime=$startedAt } -ErrorAction Stop |
                 Where-Object { $_.ProviderName -match "Application Error|Windows Error Reporting" -or $_.Message -match "emulator.exe" } |
                 Select-Object -First 20 TimeCreated, ProviderName, Id, LevelDisplayName, Message |
                 Format-List | Out-String | Set-Content "emulator-evidence/windows-emulator-crash-events.txt"
             } catch { $_ | Out-String | Set-Content "emulator-evidence/windows-emulator-crash-events.txt" }
-            throw "No online emulator appeared in ADB. Emulator stdout/stderr and Windows crash events were captured."
+            throw "No online emulator appeared in ADB. See normalized paths and emulator stdout/stderr."
           }
 
           function Save-Probe([string]$Name, [string[]]$CommandArgs) {
@@ -160,8 +207,8 @@ jobs:
           Save-Probe "audio-policy-paths" @("shell", "find", "/", "-iname", "*audio*policy*")
           Save-Probe "bluetooth-and-rpmsg-device-nodes" @("shell", "ls", "-la", "/dev/blue*", "/dev/rpmsg*")
           Save-Probe "init-and-rcs-paths" @("shell", "find", "/", "-iname", "rcS", "-o", "-path", "*/init.d/*")
-          if (Test-Path (Join-Path $env:EMULATOR_ROOT "MiWatchEmulator\log.txt")) {
-            Copy-Item (Join-Path $env:EMULATOR_ROOT "MiWatchEmulator\log.txt") "emulator-evidence/emulator-log-after-launch.txt"
+          if (Test-Path (Join-Path $launcherDir "log.txt")) {
+            Copy-Item (Join-Path $launcherDir "log.txt") "emulator-evidence/emulator-log-after-launch.txt"
           }
           Write-Host "ADB sees an online Xiaomi watch emulator; NuttX filesystem probes are saved as artifacts."
 
