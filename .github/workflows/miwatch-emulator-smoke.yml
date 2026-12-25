@@ -441,26 +441,7 @@ jobs:
               Set-Content "emulator-evidence/raw-images/compression-log.txt"
           }
 
-          # Capture supported emulator/QEMU help output without changing the boot configuration.
-          $emuExe = if ($launcherDir) { Join-Path $launcherDir "emulator\\emulator.exe" } else { "" }
-          if ($emuExe -and (Test-Path -LiteralPath $emuExe)) {
-            foreach ($argSet in @(
-              @("-help"),
-              @("-help-qemu"),
-              @("-qemu", "-device", "help")
-            )) {
-              $label = ($argSet -join "_").Replace("-", "").Replace(" ", "_")
-              try {
-                & $emuExe @argSet 2>&1 | Out-String -Width 240 |
-                  Set-Content ("emulator-evidence/qemu-" + $label + ".txt")
-              } catch {
-                $_ | Out-String | Set-Content ("emulator-evidence/qemu-" + $label + ".txt")
-              }
-            }
-          } else {
-            "emulator.exe unavailable; QEMU help probe skipped." |
-              Set-Content "emulator-evidence/qemu-help-skipped.txt"
-          }
+          # QEMU help probes were removed: the device-help invocation returns nonzero and can disturb ADB.
 
       - name: Capture emulator framebuffer
         if: always()
