@@ -149,6 +149,21 @@ jobs:
           & $emuExe -list-avds 2>&1 | Out-File "emulator-evidence/emulator-list-avds.txt"
           & $emuExe -list-vvds 2>&1 | Out-File "emulator-evidence/emulator-list-vvds.txt"
 
+          # Query QEMU directly before boot; do not pass help flags through emulator.exe.
+          $qemuExe = Join-Path $launcherDir "emulator\qemu\windows-x86_64\qemu-system-x86_64.exe"
+          if (Test-Path -LiteralPath $qemuExe) {
+            foreach ($qemuArgs in @(@("-device", "help"), @("-machine", "help"), @("-chardev", "help"))) {
+              $label = ($qemuArgs -join "-").Replace("-", "_")
+              $qemuOutput = & $qemuExe @qemuArgs 2>&1 | Out-String -Width 240
+              $qemuExit = $LASTEXITCODE
+              $qemuOutput | Set-Content ("emulator-evidence/qemu-direct-" + $label + ".txt")
+              "exit_code=$qemuExit" | Add-Content ("emulator-evidence/qemu-direct-" + $label + ".txt")
+              $global:LASTEXITCODE = 0
+            }
+          } else {
+            "qemu-system-x86_64.exe not found: $qemuExe" | Set-Content "emulator-evidence/qemu-direct-help-skipped.txt"
+          }
+
           $startedAt = Get-Date
           $emuArgs = @(
             "-vela", "-avd", "RedmiWatch4",
@@ -215,6 +230,8 @@ jobs:
           Save-Probe "etc-directory" @("shell", "ls", "/etc")
           Save-Probe "etc-media-directory" @("shell", "ls", "/etc/media")
           Save-Probe "device-nodes" @("shell", "ls", "/dev")
+          Save-Probe "hci-uart-node" @("shell", "ls", "/dev/ttyBT0")
+          Save-Probe "virtio-uart-node" @("shell", "ls", "/dev/ttyV0")
           Save-Probe "quickapp-directory" @("shell", "ls", "/quickapp")
           Save-Probe "resource-app-directory" @("shell", "ls", "/resource/app")
           Save-Probe "resource-system-directory" @("shell", "ls", "/resource/system")
