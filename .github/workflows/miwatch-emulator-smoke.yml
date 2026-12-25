@@ -224,6 +224,13 @@ jobs:
           Save-Probe "disk-free" @("shell", "df")
           Save-Probe "audio-policy-etc" @("shell", "cat", "/etc/audio_policy.conf")
           Save-Probe "audio-policy-system" @("shell", "cat", "/system/etc/audio_policy.conf")
+          Save-Probe "media-graph" @("shell", "cat", "/etc/media/graph.conf")
+          Save-Probe "media-criteria" @("shell", "cat", "/etc/media/criteria.txt")
+          Save-Probe "media-focus" @("shell", "cat", "/etc/media/media_focus.conf")
+          Save-Probe "media-settings-pfw" @("shell", "cat", "/etc/media/settings.pfw")
+          Save-Probe "system-directory" @("shell", "ls", "/system")
+          Save-Probe "vendor-directory" @("shell", "ls", "/vendor")
+          Save-Probe "bin-directory" @("shell", "ls", "/bin")
           Save-Probe "bluetooth-processes" @("shell", "ps")
 
           # Try pulling the mounted production-app roots directly over ADB sync.
@@ -256,7 +263,21 @@ jobs:
           }
           $matches | Out-String -Width 300 | Set-Content "emulator-evidence/pulled-apps-bluetooth-js-scan.txt"
 
-          Write-Host "ADB sees an online NuttX emulator; NSH probes and attempted app pulls are saved as artifacts."
+          # /system is a large ROMFS (hundreds of MiB); inventory it first rather than pulling it wholesale.
+          # /vendor is comparatively small and may contain platform Bluetooth/audio components.
+          $vendorDest = "emulator-evidence/pulled-apps/vendor"
+          New-Item -ItemType Directory -Force -Path $vendorDest | Out-Null
+          try {
+            & $env:ADB_PATH pull /vendor $vendorDest 2>&1 | Out-String |
+              Set-Content "emulator-evidence/pulled-apps/vendor-adb-pull.txt"
+          } catch {
+            $_ | Out-String | Set-Content "emulator-evidence/pulled-apps/vendor-adb-pull.txt"
+          }
+          Get-ChildItem $vendorDest -Recurse -File -ErrorAction SilentlyContinue |
+            Select-Object FullName, Length | Format-Table -AutoSize | Out-String |
+            Set-Content "emulator-evidence/vendor-files-inventory.txt"
+
+          Write-Host "ADB sees an online NuttX emulator; NSH probes, media-policy reads, and vendor pull are saved as artifacts."
 
       - name: Set up Python for firmware symbol scan
         if: always()
