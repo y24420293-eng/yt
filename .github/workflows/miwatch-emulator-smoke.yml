@@ -403,6 +403,118 @@ jobs:
             "Emulator extraction unavailable; host binary scan skipped." | Set-Content "emulator-evidence/native-symbol-scan.txt"
           }
 
+      - name: Extract QEMU serial capabilities and Bluetooth binding evidence
+        if: always()
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Continue"
+          New-Item -ItemType Directory -Force -Path "emulator-evidence/analysis" | Out-Null
+
+          # Surface the exact Run-13-style QEMU help results in the Actions log
+          # and retain a compact copy in the artifact.
+          foreach ($name in @("qemu-direct-_device_help.txt", "qemu-direct-_machine_help.txt", "qemu-direct-_chardev_help.txt")) {
+            $path = Join-Path "emulator-evidence" $name
+            if (Test-Path $path) {
+              Write-Host "===== $name ====="
+              Get-Content $path | Select-Object -First 240 | ForEach-Object { Write-Host $_ }
+            } else {
+              Write-Host "MISSING: $path"
+            }
+          }
+
+          python -m pip install --disable-pip-version-check pyelftools capstone
+          $script = @'
+          import os, re, glob
+          from pathlib import Path
+          from elftools.elf.elffile import ELFFile
+          from elftools.dwarf.dwarf_expr import DWARFExprParser
+          from capstone import Cs, CS_ARCH_ARM, CS_MODE_THUMB, CS_MODE_ARM
+
+          root = Path(os.environ.get("EMULATOR_ROOT", "emulator"))
+          candidates = list(root.glob("**/system-images/vela-release-4.0/nuttx"))
+          out = Path("emulator-evidence/analysis/s3-elf-bt-binding-report.txt")
+          with out.open("w", encoding="utf-8") as log:
+              if not candidates:
+                  log.write("NUTTX_ELF_NOT_FOUND\n")
+              else:
+                  path = candidates[0]
+                  log.write(f"ELF={path}\nSIZE={path.stat().st_size}\n")
+                  with path.open("rb") as stream:
+                      elf = ELFFile(stream)
+                      log.write(f"ARCH={elf['e_machine']} CLASS={elf.elfclass} ENDIAN={elf.little_endian}\n")
+                      symbols = []
+                      for sec in elf.iter_sections():
+                          if sec.name in (".symtab", ".dynsym"):
+                              for sym in sec.iter_symbols():
+                                  n = sym.name or ""
+                                  if re.search(r"(bluetooth|connectProfiles|disconnectProfiles|profile|a2dp|quickapp|app.?module)", n, re.I):
+                                      symbols.append((n, int(sym["st_value"]), int(sym["st_size"]), sym["st_info"]["type"]))
+                      log.write("\n=== RELEVANT SYMBOLS ===\n")
+                      for n, addr, size, typ in sorted(set(symbols), key=lambda x:(x[1],x[0]))[:2000]:
+                          log.write(f"{addr:#x} size={size:#x} type={typ} {n}\n")
+
+                      log.write("\n=== DWARF PROFILE ENUMERATIONS ===\n")
+                      if elf.has_dwarf_info():
+                          dwarf = elf.get_dwarf_info()
+                          for cu in dwarf.iter_CUs():
+                              for die in cu.iter_DIEs():
+                                  if die.tag != "DW_TAG_enumeration_type":
+                                      continue
+                                  a = die.attributes
+                                  nm = a.get("DW_AT_name")
+                                  name = nm.value.decode("utf-8","replace") if nm and isinstance(nm.value,bytes) else (str(nm.value) if nm else "")
+                                  if not re.search(r"(profile|bluetooth|a2dp)", name, re.I):
+                                      continue
+                                  log.write(f"ENUM {name}\n")
+                                  for child in die.iter_children():
+                                      if child.tag == "DW_TAG_enumerator":
+                                          ca=child.attributes
+                                          cn=ca.get("DW_AT_name"); cv=ca.get("DW_AT_const_value")
+                                          n=cn.value.decode("utf-8","replace") if cn and isinstance(cn.value,bytes) else (str(cn.value) if cn else "")
+                                          v=cv.value if cv else "?"
+                                          log.write(f"  {n} = {v}\n")
+
+                      log.write("\n=== EMBEDDED STRINGS / BINDING LABELS ===\n")
+                      stream.seek(0); data=stream.read()
+                      terms=[b"connectProfiles",b"system.bluetooth.bt",b"A2DP_SOURCE",b"BT_PROFILE_A2DP_SOURCE",b"PROFILE_A2DP_SOURCE",b"connect_profiles"]
+                      for term in terms:
+                          poss=[]; start=0
+                          while True:
+                              p=data.find(term,start)
+                              if p<0: break
+                              poss.append(p); start=p+1
+                          log.write(f"{term.decode(errors='replace')}: {len(poss)} hits")
+                          for p in poss[:20]:
+                              frag=data[max(0,p-100):min(len(data),p+220)]
+                              printable=re.sub(rb"[^\x20-\x7e]",b".",frag)
+                              log.write(f" @ {p:#x}: {printable.decode('ascii','replace')}\n")
+                          log.write("\n")
+
+                      log.write("\n=== DISASSEMBLY OF RELEVANT NATIVE FUNCTIONS ===\n")
+                      md=Cs(CS_ARCH_ARM, CS_MODE_THUMB, 0) if elf.elfclass==32 else None
+                      count=0
+                      for sec in elf.iter_sections():
+                          if sec.name not in (".symtab",".dynsym"): continue
+                          for sym in sec.iter_symbols():
+                              n=sym.name or ""; size=int(sym["st_size"]); addr=int(sym["st_value"])
+                              if not size or size>4096 or not re.search(r"(bluetooth|profile|a2dp|connectProfiles)",n,re.I): continue
+                              target=elf.get_section(sym["st_shndx"]) if isinstance(sym["st_shndx"],int) else None
+                              if not target: continue
+                              off=int(sym["st_value"])-int(target["sh_addr"])+int(target["sh_offset"])
+                              stream.seek(off); code=stream.read(size)
+                              mode=CS_MODE_THUMB if addr&1 else CS_MODE_ARM
+                              dis=Cs(CS_ARCH_ARM,mode)
+                              log.write(f"\n-- {n} addr={addr:#x} size={size} --\n")
+                              for ins in dis.disasm(code,addr & ~1):
+                                  log.write(f"{ins.address:#x}: {ins.mnemonic} {ins.op_str}\n")
+                              count+=1
+                              if count>=100: break
+                          if count>=100: break
+          print(out.read_text(encoding="utf-8",errors="replace")[:45000])
+          '@
+          Set-Content -Path "emulator-evidence/analysis/analyze-elf.py" -Value $script
+          python "emulator-evidence/analysis/analyze-elf.py" 2>&1 |
+            Tee-Object -FilePath "emulator-evidence/analysis/python-run.txt"
       - name: Preserve raw Vela binaries and inspect QEMU Bluetooth devices
         if: always()
         shell: pwsh
