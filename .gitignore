@@ -1,0 +1,4 @@
+keys/
+watch-vela-app/sign/
+*.pem
+*.jks
