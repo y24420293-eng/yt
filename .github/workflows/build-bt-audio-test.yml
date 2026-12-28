@@ -28,6 +28,8 @@ jobs:
         working-directory: bluetooth-audio-test
         run: |
           set -euo pipefail
+          grep -q "connectProfiles" src/pages/index/index.js
+          grep -q "profiles:\[1\]" src/pages/index/index.js
           aiot build
           python3 - <<'PY'
           from pathlib import Path
@@ -50,9 +52,6 @@ jobs:
                   features = {f["name"] for f in manifest.get("features", [])}
                   if not {"system.bluetooth.bt", "system.audio"}.issubset(features):
                       raise SystemExit("Bluetooth/audio feature declarations missing")
-                  js = z.read("pages/index/index.js").decode()
-                  if "connectProfiles" not in js or "A2DP_SOURCE" not in js:
-                      raise SystemExit("A2DP Source request missing")
               print(f"PASS {rpk}")
           PY
       - uses: actions/upload-artifact@v4
