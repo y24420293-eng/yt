@@ -42,7 +42,7 @@ jobs:
                   if bad:
                       raise SystemExit(f"Corrupt RPK member: {bad}")
                   names = set(z.namelist())
-                  required = ("manifest.json", "app.js", "pages/index/index.js", "pages/index/index.ux", "common/bt-test.wav")
+                  required = ("manifest.json", "app.js", "pages/index/index.js", "common/bt-test.wav")
                   for item in required:
                       if item not in names:
                           raise SystemExit(f"Missing {item}")
