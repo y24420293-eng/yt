@@ -51,7 +51,7 @@ jobs:
                   if not {"system.bluetooth.bt", "system.audio"}.issubset(features):
                       raise SystemExit("Bluetooth/audio feature declarations missing")
                   js = z.read("pages/index/index.js").decode()
-                  if "profiles: [1]" not in js:
+                  if "connectProfiles" not in js or "A2DP_SOURCE" not in js:
                       raise SystemExit("A2DP Source request missing")
               print(f"PASS {rpk}")
           PY
