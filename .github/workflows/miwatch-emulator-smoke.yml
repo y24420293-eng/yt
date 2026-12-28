@@ -300,7 +300,7 @@ jobs:
         if: always()
         uses: actions/setup-python@v5
         with:
-          python-version: "3.x"
+          python-version: "3.12"
 
       - name: Scan emulator binaries for Vela modules and Bluetooth symbols
         if: always()
@@ -491,7 +491,7 @@ jobs:
                           log.write("\n")
 
                       log.write("\n=== DISASSEMBLY OF RELEVANT NATIVE FUNCTIONS ===\n")
-                      md=Cs(CS_ARCH_ARM, CS_MODE_THUMB, 0) if elf.elfclass==32 else None
+                      # Capstone 5 accepts only (architecture, mode); per-function mode is set below.
                       count=0
                       for sec in elf.iter_sections():
                           if sec.name not in (".symtab",".dynsym"): continue
