@@ -35,5 +35,6 @@
   },
   "display": {
     "backgroundColor": "#05070b"
-  }
+  },
+  "icon": "/common/logo.png"
 }
