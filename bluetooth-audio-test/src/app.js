@@ -1,0 +1,1 @@
+export default { onCreate: function () { console.log('[BTTEST] app created') }, onDestroy: function () { console.log('[BTTEST] app destroyed') } }

@@ -1,0 +1,63 @@
+name: Build Vela Bluetooth Audio Test RPK
+on:
+  push:
+    branches: [bt-audio-test]
+    paths:
+      - 'bluetooth-audio-test/**'
+      - '.github/workflows/build-bt-audio-test.yml'
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install AIoT toolkit
+        run: npm install --global aiot-toolkit@2.0.5
+      - name: Create temporary signing keys
+        working-directory: bluetooth-audio-test
+        run: |
+          set -euo pipefail
+          mkdir -p sign/debug sign/release
+          openssl req -newkey rsa:2048 -nodes -keyout sign/debug/private.pem -x509 -days 3650 -out sign/debug/certificate.pem -subj "/CN=Vela BT Audio Test Debug"
+          openssl req -newkey rsa:2048 -nodes -keyout sign/release/private.pem -x509 -days 3650 -out sign/release/certificate.pem -subj "/CN=Vela BT Audio Test Release"
+      - name: Build and validate RPK
+        working-directory: bluetooth-audio-test
+        run: |
+          set -euo pipefail
+          aiot build
+          python3 - <<'PY'
+          from pathlib import Path
+          from zipfile import ZipFile
+          import json
+          rpks = list(Path("dist").glob("*.rpk"))
+          if not rpks:
+              raise SystemExit("No RPK generated")
+          for rpk in rpks:
+              with ZipFile(rpk) as z:
+                  bad = z.testzip()
+                  if bad:
+                      raise SystemExit(f"Corrupt RPK member: {bad}")
+                  names = set(z.namelist())
+                  required = ("manifest.json", "app.js", "pages/index/index.js", "pages/index/index.ux", "common/bt-test.wav")
+                  for item in required:
+                      if item not in names:
+                          raise SystemExit(f"Missing {item}")
+                  manifest = json.loads(z.read("manifest.json"))
+                  features = {f["name"] for f in manifest.get("features", [])}
+                  if not {"system.bluetooth.bt", "system.audio"}.issubset(features):
+                      raise SystemExit("Bluetooth/audio feature declarations missing")
+                  js = z.read("pages/index/index.js").decode()
+                  if "profiles: [1]" not in js:
+                      raise SystemExit("A2DP Source request missing")
+              print(f"PASS {rpk}")
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: vela-bt-audio-test-rpk
+          path: bluetooth-audio-test/dist/*.rpk
+          if-no-files-found: error
+          retention-days: 14
