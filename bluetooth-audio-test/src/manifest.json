@@ -1,1 +1,39 @@
-{"type":"app","package":"com.yt.bt.audio.test","name":"BT Audio Test","versionName":"0.1.0","versionCode":1,"minAPILevel":1,"minPlatformVersion":1000,"deviceTypeList":["watch"],"features":[{"name":"system.router"},{"name":"system.audio"},{"name":"system.bluetooth.bt"}],"config":{"logLevel":"log","designWidth":390},"router":{"entry":"pages/index","pages":{"pages/index":{"component":"index","path":"/"}}},"display":{"backgroundColor":"#05070b"},"icon":"/common/logo.png"}
+{
+  "type": "app",
+  "package": "com.yt.bt.audio.test",
+  "name": "BT Audio Test",
+  "versionName": "0.1.0",
+  "versionCode": 1,
+  "minAPILevel": 1,
+  "minPlatformVersion": 1000,
+  "deviceTypeList": [
+    "watch"
+  ],
+  "features": [
+    {
+      "name": "system.router"
+    },
+    {
+      "name": "system.audio"
+    },
+    {
+      "name": "system.bluetooth.bt"
+    }
+  ],
+  "config": {
+    "logLevel": "log",
+    "designWidth": 390
+  },
+  "router": {
+    "entry": "pages/index",
+    "pages": {
+      "pages/index": {
+        "component": "index",
+        "path": "/"
+      }
+    }
+  },
+  "display": {
+    "backgroundColor": "#05070b"
+  }
+}
